@@ -66,6 +66,7 @@ The network layer may change: Reticulum is being considered in place of Hyperswa
 
 - SPEC.md: how it works, entry by entry, and what others can see.
 - WALKTHROUGH.md: one person's first visit to a base.
+- SCREENS.md: twelve screens from the client and the base.
 
 ## License
 
