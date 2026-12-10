@@ -1,0 +1,5049 @@
+// What each screen says, and how the seed is handled (D36, D38, D40 to D45).
+// A classic script (module scripts cannot load from a file:// page). It has no DOM code: viewFor() turns a state into
+// the exact contents of a screen, and createController() is a small state machine over the five bridge functions.
+// The page draws the contents with plain text only. Nothing here stores, prints or sends anything.
+(function (window) {
+  'use strict';
+
+  var CHECKING = 'checking the folder…';
+  var CREATING = 'creating…';
+  var HEX64 = /^[0-9a-f]{64}$/;
+
+  // ---- small helpers ----
+
+  function text(t, tone) { return { kind: 'text', text: t, tone: tone || 'normal' }; }
+  function buttons() { return { kind: 'buttons', buttons: Array.prototype.slice.call(arguments) }; }
+  function button(id, label, enabled) { return { id: id, label: label, enabled: enabled !== false }; }
+  function isText(v) { return typeof v === 'string'; }
+  function isTextOrNull(v) { return v === null || typeof v === 'string'; }
+
+  // 64 hex characters as eight groups of eight, for reading and for writing down.
+  function groupHex(hex) { return hex.match(/.{8}/g).join(' '); }
+
+  var CHOOSE = button('choose-folder', 'choose folder');
+  var CHECK_AGAIN = button('check-again', 'check again');
+  var USE_DEFAULT = button('use-default-folder', 'use default folder');
+
+  // ---- what each screen says ----
+
+  // The folder line (D37, D104): the folder in use as the display text the main process made (never the full
+  // path), whether it is the default, and the small "choose folder" button.
+  // There is no line when no folder is in use (settings.json damaged) or none has been read yet.
+  // D51b: a chosen folder that is in use and working can be switched back to the default folder from the footer.
+  // D104 d: the button is also there on the CANNOT USE THIS FOLDER and FOLDER NOT FOUND screens, but not when
+  // the core cannot be reached. The new-identity, ready and setup-did-not-finish screens are the working ones.
+  var OFFER_STATES = ['no-identity', 'ready', 'incomplete', 'folder-missing'];
+  function offersDefaultFolder(state) {
+    return !!state.folder && state.folder.folder !== null && !state.folder.isDefault && !state.unreachable
+      && !!state.status && (state.status.ok === false || OFFER_STATES.indexOf(state.status.state) !== -1);
+  }
+
+  var BASE_HALL_HEADING = 'BASE HALL';
+  var SYNC_IN_SESSION = 'Sync is stopped until you finish here.';
+  function barFor(state) {
+    if (!state.folder || state.folder.folder === null) return null;
+    var enabled = !state.busy && !state.seed && !state.form && !state.post && !state.backupWaiting && !state.pick
+      && !state.libraryAsk && !state.libraryWorking;
+    var info = {
+      folderLabel: 'data folder:',
+      shown: state.folder.shown,
+      origin: state.folder.isDefault ? '(default)' : '(chosen by you)',
+      button: { id: 'choose-folder', label: 'choose folder', enabled: enabled },
+      defaultButton: offersDefaultFolder(state) ? { id: 'use-default-folder', label: 'use default folder', enabled: enabled } : null,
+    };
+    // The small "privacy" button (step 17.4d, D224): there only when the core gave a notice for this folder
+    if (state.privacy) {
+      info.privacyButton = { id: 'privacy-open', label: 'privacy', enabled: enabled && !noticeShows(state) };
+    }
+    // The sync line (step 17.4e, D226): the core's own sentence and the one button that fits. While a session of the
+    // command line runs neither pause nor resume is offered. Nothing is shown when sync is off or was not asked.
+    if (state.sync && state.sync.state !== 'off') {
+      var syncButton = null;
+      if (state.sync.canPause) syncButton = { id: 'sync-pause', label: 'pause', enabled: enabled };
+      else if (state.sync.canResume) {
+        syncButton = { id: 'sync-resume', label: 'resume', enabled: enabled && !state.session };
+      }
+      // 17.6 B5: while a check-in runs a press on "resume" does nothing, so it is off and the core's own sentence for
+      // a session (src/sync-sentences.js SYNC_SESSION) says why
+      var resumeInSession = syncButton !== null && syncButton.id === 'sync-resume' && !!state.session;
+      info.syncBar = { text: resumeInSession ? SYNC_IN_SESSION : state.sync.text, button: syncButton };
+    }
+    return info;
+  }
+
+  // The first screen (step 17.4.1, owner 2026-11-29): the question and the two choices of D160 (1). The id 'space'
+  // is the first choice's old id, kept so that older callers of selectClientType still work; it no longer means a
+  // client type.
+  var FIRST_QUESTION = 'What will you use the client for?';
+  function choices(selected) {
+    return {
+      kind: 'choices',
+      options: [
+        { id: 'space', label: 'log my own work and commons', description: '', selected: selected === 'space' },
+        { id: 'base', label: 'run a base', description: '', selected: selected === 'base' },
+      ],
+    };
+  }
+
+  // ---- a base: set up and restore (step 17.4.4, D219, the sheet 17.4-S1 frames I1 to I5 and R1 to R3) ----
+  // The sentences are the command line's own (src/base-setup.js); test/step-17-4-base-screens.test.js compares them.
+  var BASE_SEED_TEXT = [
+    'This seed is the master key for this base. It is not your own seed.',
+    'Write it twice on paper.',
+    'Seal one copy in an envelope and keep it in the space, somewhere that stays locked.',
+    'Keep the other copy yourself, as the base steward.',
+    'Anyone who has this seed can make this base sign anything.',
+    'It is shown on this screen only once. This device keeps a working copy so the base can sign. '
+      + 'Never share, sync or back up this folder.',
+  ];
+  var BASE_SEED_LEAD = 'Type the whole seed from the copy that goes into the envelope.';
+  var BASE_SEED_WRONG = "That is not the same as this base's seed. Check the paper and type it again.";
+  var RESTORE_SEED_LEAD = 'Type the whole seed of this base.';
+  var BASE_PUBLIC = 'Location and contact are public and can never be removed.';
+  var BASE_READY = 'The base is ready.';
+  var BASE_RESTORED = 'The base is restored. Its room is empty: stewards leave their copies again.';
+  // 17.6 (F3 and the label style): the heading, the grey tag "optional" and the counter replace the brackets
+  var BASE_LABELS = {
+    name: { label: 'name of the space', limit: 64 },
+    description: { label: 'description of the space', optional: true, limit: 120 },
+    'location': { label: 'Location (required; region or locality, not an exact address)', limit: 64 },
+    contact: { label: 'contact', optional: true, limit: 64 },
+  };
+  function baseSeedPanel(seed) {
+    var groups = groupHex(seed.seed).split(' ').map(function (g, i) { return { n: i + 1, text: g }; });
+    return {
+      id: 'seed',
+      header: 'THE BASE SEED: SHOWN ONCE',
+      items: [
+        text(BASE_SEED_TEXT[0], 'title'),
+        { kind: 'seed', groups: groups },
+        text(BASE_SEED_TEXT[1]), text(BASE_SEED_TEXT[2]), text(BASE_SEED_TEXT[3]),
+        text(BASE_SEED_TEXT[4]), text(BASE_SEED_TEXT[5]),
+        buttons(button('seed-written', 'I have written both copies')),
+      ],
+    };
+  }
+  function baseFormField(state, id) {
+    var typed = (state.baseFields && state.baseFields[id]) || '';
+    var words = BASE_LABELS[id];
+    var field = { id: id, label: words.label, value: typed, placeholder: null, limit: words.limit };
+    if (words.optional === true) field.optional = true;
+    return field;
+  }
+  // The panels of the set-up and the restore before the seed: the two screens of questions, the backup folder, the end.
+  function setupPanel(state) {
+    var step = state.setup.step;
+    var header = state.setup.kind === 'restore' ? 'RESTORE A BASE' : 'SET UP A NEW BASE';
+    // The network part of the privacy notice, before a new base is made (step 17.4d, D224)
+    if (step === 'network') {
+      var shown = state.privacy.baseLines.map(function (line) { return text(line); });
+      shown.push(buttons(button('setup-network-continue', 'continue')));
+      return { id: 'base-network', header: header, items: shown };
+    }
+    if (step === 'form1') {
+      return { id: 'base-form', header: header, items: [
+        { kind: 'inputs', setter: 'base', fields: [baseFormField(state, 'name'), baseFormField(state, 'description')] },
+        buttons(button('setup-next', 'next')),
+      ] };
+    }
+    if (step === 'form2') {
+      return { id: 'base-form-2', header: header, items: [
+        { kind: 'inputs', setter: 'base', fields: [baseFormField(state, 'location'), baseFormField(state, 'contact')] },
+        text(BASE_PUBLIC, 'grey'),
+        buttons(button('setup-create', 'create base')),
+      ] };
+    }
+    if (step === 'folder') {
+      return { id: 'restore-folder', header: header, items: [
+        text('Choose the backup folder of this base.', 'title'),
+        buttons(button('restore-folder', 'choose folder')),
+      ] };
+    }
+    return { id: 'base-done', header: header, items: [
+      text(state.setup.kind === 'restore' ? BASE_RESTORED : BASE_READY),
+      { kind: 'fields', rows: [{ label: 'base id', value: state.setup.baseId }] },
+      buttons(button('base-open', 'open the base')),
+    ] };
+  }
+
+  function seedPanel(seed) {
+    if (seed.mode === 'base-init') return baseSeedPanel(seed);
+    var groups = groupHex(seed.seed).split(' ').map(function (g, i) { return { n: i + 1, text: g }; });
+    var items = [
+      text('This seed is the master key for your angx identity and for every node it creates.', 'title'),
+      { kind: 'seed', groups: groups },
+      text('Write it on paper and keep it somewhere safe, away from this computer.'),
+      text('To restore on a new device you need this seed plus an export of your logs.'),
+      text('Anyone who has this seed can write as you.'),
+      text('It is shown on this screen only once. A working copy is kept on this device so the client can sign entries, so never share, sync or back up that folder.'),
+      { kind: 'fields', rows: [{ label: 'identity key', value: groupHex(seed.identity) }] },
+    ];
+    // 17.6 B1 (O1 A): no client type line; the client never makes an identity with a type.
+    items.push(buttons(button('seed-written', 'I have written it down')));
+    return { id: 'seed', header: 'YOUR SEED: SHOWN ONCE', items: items };
+  }
+
+  // Step 13.4 (D140 lines 1 to 5, E4): after "I have written it down" the seed is hidden and the steward types
+  // the whole seed back from the paper. The seed is still held (state.seed) until the typed text matches;
+  // it is not drawn here.
+  var SEED_CHECK_LEAD = 'Type the whole seed from the paper to check you wrote it down right.';
+  var SEED_CHECK_WRONG = 'That is not the same as your seed. Check the paper and type it again.';
+  function seedCheckPanel(state) {
+    // Eight boxes numbered 1 to 8, as the seed screen's grid. Each carries what was typed in it and whether it
+    // was wrong at the last check. The seed itself is never in the view.
+    var groups = [];
+    for (var i = 0; i < SEED_GROUP_COUNT; i++) {
+      groups.push({
+        n: i + 1,
+        value: state.seedTyped[i] || '',
+        wrong: state.seedWrong === true && state.seedWrongGroups[i] === true,
+      });
+    }
+    var mode = state.seed.mode;
+    var lead = mode === 'base-init' ? BASE_SEED_LEAD : mode === 'base-restore' ? RESTORE_SEED_LEAD : SEED_CHECK_LEAD;
+    var wrong = mode === 'base-init' ? BASE_SEED_WRONG : (state.seedMessage || SEED_CHECK_WRONG);
+    var items = [
+      text(lead, 'title'),
+      { kind: 'seedcheck', groups: groups },
+    ];
+    if (state.seedWrong) items.push(text(wrong, 'error'));
+    if (mode === 'base-restore') items.push(buttons(button('seed-check', 'restore base')));
+    else items.push(buttons(button('seed-check', 'check seed'), button('seed-show-again', 'show the seed again')));
+    var header = 'CHECK YOUR SEED';
+    if (mode === 'base-init') header = 'CHECK THE BASE SEED';
+    if (mode === 'base-restore') header = 'RESTORE A BASE';
+    return { id: 'seed-check', header: header, items: items };
+  }
+
+  // The seed is typed back in eight groups of eight characters, as it is shown. The compare is plain text, group by
+  // group, and capital letters do not matter. Not cryptography; the typed text never leaves the page.
+  var SEED_GROUP_COUNT = 8;
+  function noGroups() {
+    var list = [];
+    for (var i = 0; i < SEED_GROUP_COUNT; i++) list.push('');
+    return list;
+  }
+  // A whole text split the way the screen does it: seven groups of eight characters and the rest in the eighth.
+  function splitTyped(typed) {
+    var cleaned = String(typed).replace(/\s+/g, '');
+    var list = [];
+    for (var i = 0; i < SEED_GROUP_COUNT - 1; i++) list.push(cleaned.slice(i * 8, i * 8 + 8));
+    list.push(cleaned.slice((SEED_GROUP_COUNT - 1) * 8));
+    return list;
+  }
+
+  function panelFor(state) {
+    var status = state.status;
+    if (!status) return { id: 'busy', header: null, items: [text(CHECKING, 'grey')] };
+
+    if (status.ok === false) {
+      return {
+        id: 'unusable',
+        header: 'CANNOT USE THIS FOLDER',
+        items: [text(status.error, 'error'), buttons(CHECK_AGAIN, CHOOSE)],
+      };
+    }
+
+    // D42: the app does not guess which folder was meant; the owner picks the default or another one.
+    if (status.state === 'settings-damaged') {
+      return {
+        id: 'settings-damaged',
+        header: 'SETTINGS COULD NOT BE READ',
+        items: [
+          text('settings.json could not be read, so the client does not know which folder you chose before.', 'error'),
+          text('If you chose your own folder earlier, pick it again. If you never changed the folder, use the default one.'),
+          buttons(USE_DEFAULT, CHOOSE),
+        ],
+      };
+    }
+
+    if (status.state === 'folder-missing') {
+      return {
+        id: 'folder-missing',
+        header: 'FOLDER NOT FOUND',
+        items: [
+          text('The folder you chose is not there any more. If it is on a drive, plug the drive back in, or choose a folder again.', 'title'),
+          buttons(CHECK_AGAIN, CHOOSE),
+        ],
+      };
+    }
+
+    if (status.state === 'no-identity') {
+      // Step 17.4.1 (D219, owner decision 6 A, the sheet 17.4-S1 frames A and A2): one question, the two choices of
+      // D160 (1), and what each starts. "log my own work and commons" makes an identity; "run a base" leads to
+      // the client's own base set-up (a new base or a restore).
+      if (state.choice === 'base' && state.setup) return setupPanel(state);
+      if (state.choice === 'base') {
+        return {
+          id: 'run-a-base',
+          header: 'RUN A BASE',
+          items: [
+            text(FIRST_QUESTION, 'title'),
+            choices(state.choice),
+            buttons(button('base-new', 'set up a new base'), button('base-restore', 'restore a base from a backup')),
+          ],
+        };
+      }
+      return {
+        id: 'new-identity',
+        header: 'NEW IDENTITY',
+        items: [
+          text(FIRST_QUESTION, 'title'),
+          choices(state.choice),
+          buttons(button('create-identity', 'create identity', state.choice === 'space')),
+        ],
+      };
+    }
+
+    if (status.state === 'incomplete') {
+      return {
+        id: 'incomplete',
+        header: 'SETUP DID NOT FINISH',
+        items: [
+          text(status.message, 'error'),
+          { kind: 'fields', rows: [{ label: 'identity key', value: groupHex(status.identity) }] },
+          text('The client cannot repair this yet. Choose a different, empty folder to start again.'),
+          buttons(CHOOSE),
+        ],
+      };
+    }
+
+    return nodesPanel(state);
+  }
+
+  // ---- the ready screen: the tab row and the node lists (D38, D45, D50) ----
+
+  var TABS = [
+    // Every tab label is lowercase inside its brackets (owner 2026-11-30, D223 (2) answer 1 A).
+    { id: 'operational', label: '[ operational ]', header: 'OPERATIONAL NODES', log: 'operational' },
+    { id: 'commons', label: '[ commons ]', header: 'COMMONS NODES', log: 'commons' },
+    // The third tab is not a list of one log: it shows the library (step 9.9, D114), so it has no log.
+    { id: 'library', label: '[ library ]', header: 'YOUR LIBRARY', log: null },
+    // The tab "replicated" (step 17.3b.3, D213 (5), D209 (6)): private; it shows from the first replicated
+    // node, or from a
+    // first press of "replicate" on the Library tab. The tab order is the owner's: operational, commons, library,
+    // replicated, designs, places, room.
+    { id: 'replicated', label: '[ replicated ]', header: 'REPLICATED NODES', log: null },
+    // The tab "designs" (step 17.4c, D223): always there, after "replicated" and before "places".
+    { id: 'designs', label: '[ designs ]', header: 'DESIGNS', log: null },
+    // The next tab shows only once there is a slip or a copy to show (step 17.2, D212 owner decision 1 A, W5).
+    { id: 'places', label: '[ places ]', header: 'PLACES', log: null },
+    // The tab "search" (step 17.5b, S1 and S2): always there, after "places" and before "room".
+    { id: 'search', label: '[ search ]', header: 'SEARCH', log: null },
+    // The tab "room" (step 17.3b.2, D217): only while checked in at a base whose room the node may read.
+    { id: 'room', label: '[ room ]', header: 'ROOM', log: null },
+  ];
+  var EMPTY_NODES = {
+    operational: { // B3.2 (17.6)
+      title: 'No operational nodes yet',
+      text: 'An operational node records work in progress: what is being built, tested, learned and failed. Press + register node to add your first one.',
+    },
+    commons: { // B3.3
+      title: 'No commons nodes yet',
+      text: 'A commons node records something freely and consistently given. Press + register node to add your first one.',
+    },
+  };
+
+  // D38: nothing is shown for a log that passed. Anything that is not exactly 'PASS' counts as damaged.
+  function identityDamaged(status) { return status.logCheck !== 'PASS'; }
+
+  function currentTab(state) {
+    for (var i = 0; i < TABS.length; i++) if (TABS[i].id === state.tab) return TABS[i];
+    return TABS[0];
+  }
+
+  // `index` is the row's position among the rows of its tab. The log name never enters the view (D50): the controller
+  // keeps the nodes and finds the name from the tab and this index when a row is opened (D59, D60).
+  function nodeRow(n, index) {
+    var damaged = n.logCheck !== 'PASS';
+    return {
+      index: index,
+      shortId: n.shortId,
+      nodeType: n.nodeType === null ? 'unknown' : n.nodeType,
+      description: n.description === null ? '(unreadable)' : n.description,
+      // The key is quoted because a source check in test/app-screens.test.js bans this word unquoted.
+      'location': n.location === null ? '(unreadable)' : n.location,
+      signalCount: n.signalCount,
+      retired: n.retired,
+      damaged: damaged,
+      warning: damaged ? "Do not rely on this node's log." : null,
+    };
+  }
+
+  // ---- the Register Node form (D53, ENTRY-FORMAT section 6) ----
+  // The limits are for the counters only; the core decides what is acceptable, and over-limit text is never cut.
+
+  // kind tells the page which control to draw; rows is how many lines a text box starts with (it grows as text wraps).
+  var FORM_FIELDS = [
+    { id: 'node_type', label: 'node type', required: true, limit: null, kind: 'select' },
+    { id: 'description', label: 'description', required: true, limit: 120, kind: 'text', rows: 2 },
+    { id: 'location', label: 'location', required: false, limit: 64, kind: 'text', rows: 1, half: true },
+    { id: 'contact', label: 'contact', required: false, limit: 64, kind: 'text', rows: 1, half: true },
+    { id: 'curation', label: 'curation', required: true, limit: null, kind: 'choice' },
+    { id: 'built_from', label: 'built from', required: false, limit: 256, kind: 'text', rows: 1 },
+  ];
+
+  // The words on the form (design sheet 7f, D49, D53, D54). Both logs have the same fields; only the node type list,
+  // the description placeholder and the hint under the place field differ by log.
+  var NODE_TYPES = {
+    operational: [
+      // The rows of food, health and connectivity are the owner's words (D209, W-h1, W-i1, W-j1).
+      ['food', 'food production, preservation, distribution, soil, seeds'],
+      ['water', 'water access, purification, storage, distribution systems'],
+      ['shelter', 'housing construction, materials, spatial infrastructure methods'],
+      ['health', 'healthcare, medical devices, sanitation, waste, care'],
+      ['energy', 'energy generation, storage, distribution, off-grid systems'],
+      ['connectivity', 'communications, transport, warning systems'],
+      ['tools', 'means of making and repair: machines, instruments, fabrication and repair methods, workshops'],
+    ],
+    commons: [
+      ['food', 'meals, surplus, preserved goods, seeds'],
+      ['water', 'access, filtration, distribution, desalination'],
+      ['shelter', 'accommodation, workspace, storage'],
+      ['health', 'medicine, care, sanitation, cold-chain storage'],
+      ['energy', 'access, charging, microgrids, stranded or idle capacity'],
+      ['connectivity', 'wifi, mesh, transport, deliveries'],
+      ['tools', 'tool lending, machine time, fabrication, repair'],
+      ['knowledge', 'lessons, courses, workshops, consultation, translation, guidance'],
+    ],
+  };
+  var CURATION_CHOICES = [
+    { id: 'open', label: 'open', description: 'a base can add this node to its collection without asking you' },
+    { id: 'consent-required', label: 'consent-required', description: 'a base needs your signature before it can add this node' },
+  ];
+  var PLACEHOLDERS = {
+    node_type: 'choose a node type…',
+  };
+  // The built from choice (D63) only sets the placeholder; it is never asked of the core, sent or stored.
+  var BUILT_FROM_SHAPES = [
+    { id: 'url', label: 'url', placeholder: 'https://…' },
+    { id: 'node-id', label: 'node id', placeholder: '64 lowercase hex characters' },
+    { id: 'hyper-link', label: 'hyper link', placeholder: 'hyper://<64 hex>/path' },
+  ];
+  function builtFromShape(id) {
+    for (var i = 0; i < BUILT_FROM_SHAPES.length; i++) if (BUILT_FROM_SHAPES[i].id === id) return BUILT_FROM_SHAPES[i];
+    return null;
+  }
+  var DESCRIPTION_PLACEHOLDER = {
+    operational: 'what is being built or tested',
+    commons: 'what is given, as a standing commitment',
+  };
+  // D114 (d): the hint under the place field is on every form, and the contact hint says what to put there. The
+  // warning sits above both. (The key is quoted because a source check in test/app-screens.test.js bans the bare word.)
+  var HINTS = {
+    // W5 of D181: the boundary rule for "tools" (T3 of D173), as in the CLI; then W-r of D209.
+    node_type: 'A water pump is water, sanitation is health. The examples given for each node type are not exhaustive.',
+    // N3 of D183 (owner 2026-11-16, exact).
+    'location': 'optional; region or locality, not an exact address',
+    contact:
+      'optional; public, so give a contact made only for this, such as Signal, Session, Telegram or secure email',
+  };
+  var PUBLIC_WARNING = 'Location and contact are public and can never be removed.';
+  var SENDING_WORD = 'registering…';
+
+  function codePoints(value) { return Array.from(value).length; }
+  function hideKeys(message) { return message.replace(/[0-9a-f]{64}/gi, '[hidden]'); }
+
+  function formField(id) {
+    for (var i = 0; i < FORM_FIELDS.length; i++) if (FORM_FIELDS[i].id === id) return FORM_FIELDS[i];
+    return null;
+  }
+
+  // What Register looks like (D53, step 7f4b). It stays steady while a person types: it is off only when a required
+  // answer is missing, when the last answer the core gave for a field reported a problem (it stays off until a newer
+  // answer says otherwise), or while the form is refused or being sent. An answer that is still on its way never
+  // switches it.
+  function looksReady(form) {
+    if (form.sending || form.refusal !== null) return false;
+    if (form.library === null) return false; // D114 (d): the library question has no default
+    return FORM_FIELDS.every(function (meta) {
+      var f = form.fields[meta.id];
+      if (f.value === '') return !meta.required;
+      return f.settled !== 'bad';
+    });
+  }
+
+  // Whether the core has approved the current text of every field: what a registration needs before anything is sent.
+  function allApproved(form) {
+    if (form.refusal !== null || form.library === null) return false;
+    return FORM_FIELDS.every(function (meta) {
+      var f = form.fields[meta.id];
+      if (!meta.required && f.value === '') return true;
+      return f.status === 'ok';
+    });
+  }
+
+  function fieldHint(id) {
+    return HINTS[id] === undefined ? null : HINTS[id];
+  }
+
+  function fieldPlaceholder(id, log, form) {
+    if (id === 'description') return DESCRIPTION_PLACEHOLDER[log];
+    if (id === 'built_from') return builtFromShape(form.builtFromShape).placeholder;
+    return PLACEHOLDERS[id] === undefined ? null : PLACEHOLDERS[id];
+  }
+
+  function fieldView(form, meta) {
+    var f = form.fields[meta.id];
+    var checking = f.status === 'checking';
+    var view = {
+      id: meta.id, label: meta.label, required: meta.required, kind: meta.kind, value: f.value,
+      count: meta.limit === null ? null : codePoints(f.value), limit: meta.limit,
+      error: f.error, checking: checking,
+      hint: fieldHint(meta.id), placeholder: fieldPlaceholder(meta.id, form.log, form),
+    };
+    if (meta.rows) view.rows = meta.rows;
+    view.half = !!meta.half; // neighbouring half-width fields share one row
+    if (meta.id === 'node_type') {
+      // 17.6 B1 (O2 A): the box and the list show the name only; the chosen type is explained on a line under the box.
+      view.options = NODE_TYPES[form.log].map(function (t) { return { id: t[0], label: t[0] }; });
+      view.note = '';
+      NODE_TYPES[form.log].forEach(function (t) { if (t[0] === f.value) view.note = t[1]; });
+    }
+    if (meta.id === 'built_from') {
+      view.shapes = BUILT_FROM_SHAPES.map(function (s) { return { id: s.id, label: s.label, selected: s.id === form.builtFromShape }; });
+    }
+    if (meta.id === 'curation') {
+      view.choices = CURATION_CHOICES.map(function (c) {
+        return { id: c.id, label: c.label, description: c.description, selected: c.id === f.value };
+      });
+    }
+    return view;
+  }
+
+  // The library choice of the form (D114 (d)): not a field the core checks, so it is not among the fields. Neither
+  // choice is made at first, and Register stays off until one is.
+  var LIBRARY_CHOICE_HINT = 'Nodes in the library are listed only while your library is switched on.';
+  function libraryChoice(form) {
+    return {
+      id: 'library', label: 'library', value: form.library, hint: LIBRARY_CHOICE_HINT,
+      choices: [
+        { id: 'yes', label: 'add to library', selected: form.library === 'yes' },
+        { id: 'no', label: 'keep off library', selected: form.library === 'no' },
+      ],
+    };
+  }
+
+  function registerPanel(state) {
+    var form = state.form;
+    return {
+      id: 'register',
+      header: 'REGISTER ' + form.log.toUpperCase() + ' NODE',
+      items: [{
+        kind: 'form',
+        log: form.log,
+        fields: FORM_FIELDS.map(function (meta) { return fieldView(form, meta); }),
+        library: libraryChoice(form),
+        publicWarning: PUBLIC_WARNING,
+        refusal: form.refusal,
+        sending: form.sending,
+        sendingText: form.sending ? SENDING_WORD : null,
+        buttons: [button('submit-register', 'register', looksReady(form)), button('cancel-register', 'cancel', !form.sending)],
+      }],
+    };
+  }
+
+  // ---- the node view (D58, D59, D60) ----
+  // Display only (17.6 B2, owner decision of Task 8B): a stored time is shown in the steward's own time, without a
+  // zone name, as the slips are (W18); a text that is not in the stored form is shown as it was stored. Never compared.
+  function timeText(ts) {
+    return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(ts) ? localTimeText(ts) : ts;
+  }
+
+  // ---- check in, witness and places (step 17.2, D212; sheet 17.2-S1; WORDING DECISION W1 to W19 of 2026-11-26) ----
+  var JOIN_TEXT = "Join the base's own Wi-Fi network. Then type the code shown on the base's screen.";
+  var NOTE_ID_COPIED = 'Node id copied.';
+  var ID_COPY_FAILED = 'The node id could not be copied. Try again.';
+  var WITNESS_POSTED = 'The witness signal is posted.';
+  var NO_SLIPS_TEXT = 'You hold no slips. You get one each time you check in.';
+  var WITNESS_REPLACED = 'replaced by a later word from the same witness';
+  var WITNESS_WARNING = 'Warning: a witness said this work is not as described. Read what they wrote.'; // B2.3 (17.6)
+  // B2.3c (D242)
+  var WITNESS_WARNING_COMMONS = 'Warning: a witness said this provision is not given as described. '
+    + 'Read what they wrote.';
+  var NODE_ID_PLACEHOLDER = '64 lowercase hex characters';
+  // Lines of the command line that give way to the screen's own parts: its heading, and "Press Enter" (the button
+  // "end check-in" takes its place).
+  var GIVEN_WAY = ['CHECK IN', 'Press Enter to end the check-in.'];
+  var SESSION_UNREACHABLE = "This client cannot reach the base. Join the base's own Wi-Fi network and try again.";
+  var POLL_MS = 1000;
+
+  // The slip time in the steward's own time, without a zone name (W18, owner 2026-11-26).
+  function localTimeText(ts) {
+    var d = new Date(ts);
+    if (isNaN(d.getTime())) return ts;
+    function two(n) { return (n < 10 ? '0' : '') + n; }
+    var day = d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate());
+    return day + ' ' + two(d.getHours()) + ':' + two(d.getMinutes());
+  }
+
+  // W16 and W17: the receipt or the stamp that came with a word, by the base's name.
+  function witnessRow(w) {
+    var proof = null;
+    if (w.proof) {
+      proof = (w.proof.kind === 'receipt' ? 'with the receipt of ' : 'with the stamp of ') + w.proof.baseName;
+    }
+    return {
+      word: w.word === 'not-real' ? 'not real' : w.word,
+      from: w.from,
+      time: timeText(w.ts),
+      message: (typeof w.signal === 'number' ? 'signal ' + w.signal + ' · ' : '') + w.message,
+      proof: proof,
+      replaced: w.replaced ? WITNESS_REPLACED : null,
+    };
+  }
+
+  var SIGNAL_TONES = ['operational', 'failure', 'learning', 'retired'];
+
+  // ---- the patterns line and panel (step 17.4b, D219 (3), D221; sheet 17.4b-S1) ----
+  // Counts only, every one in one grey: no tone, no score, no rank, no mark (Safety 6). The numbers come from the core
+  // (src/patterns.js); a reply whose patterns are not counts is not drawn.
+  var PATTERNS_HEADING = 'PATTERNS';
+  var PATTERNS_SHOW = 'see all';
+  var PATTERNS_HIDE = 'hide';
+  var PATTERNS_FOOTER = [
+    'Counted from the copies this device holds. This is not a score and is never compared with another node.',
+    "Dates are by the writer's own clock.",
+  ];
+
+  function wholeNumber(n) { return Number.isInteger(n) && n >= 0; }
+  function validSpan(g) {
+    return !!g && typeof g === 'object' && wholeNumber(g.days) && isText(g.from) && isText(g.to);
+  }
+  function validPatterns(p) {
+    if (!p || typeof p !== 'object' || !wholeNumber(p.total)) return false;
+    var types = ['operational', 'learning', 'failure', 'retired'];
+    var byType = p.byType;
+    if (!byType || typeof byType !== 'object') return false;
+    if (!types.every(function (t) { return wholeNumber(byType[t]); })) return false;
+    if (!isText(p.first) || !isText(p.last)) return false;
+    if (!Array.isArray(p.months)) return false;
+    if (!p.months.every(function (m) { return !!m && isText(m.month) && wholeNumber(m.count); })) return false;
+    if (p.longestGap !== null && !validSpan(p.longestGap)) return false;
+    var f = p.failures;
+    if (!f || typeof f !== 'object' || !wholeNumber(f.total) || !wholeNumber(f.withLearning)) return false;
+    if (!wholeNumber(p.cited)) return false;
+    var w = p.witness;
+    if (w !== null) {
+      var counted = !!w && typeof w === 'object';
+      if (!counted || !wholeNumber(w.real) || !wholeNumber(w.notReal)) return false;
+      if (!wholeNumber(w.nodes) || !wholeNumber(w.bases)) return false;
+    }
+    var n = p.noticed;
+    if (!n || typeof n !== 'object') return false;
+    if (n.longGap !== null && !validSpan(n.longGap)) return false;
+    var e = n.even;
+    if (e !== null && !(!!e && typeof e === 'object' && wholeNumber(e.gaps) && wholeNumber(e.days))) return false;
+    return Array.isArray(n.bare) && n.bare.every(isText);
+  }
+
+  function daysText(n) { return n === 1 ? '1 day' : n + ' days'; }
+
+  // The item of the node view: the line that is always seen, and the sections of the panel that "see all" opens.
+  function patternsItem(p) {
+    var line = [p.total === 1 ? '1 signal' : p.total + ' signals'];
+    // retired comes last and only above 0, so the types add up to the total (D221, owner answer 2)
+    ['operational', 'learning', 'failure', 'retired'].forEach(function (t) {
+      if (p.byType[t] > 0) line.push(p.byType[t] + ' ' + t);
+    });
+    // a longest gap of 0 days (all signals on one date) is shown nowhere, as for a node with one signal (answer 4)
+    var gap = p.longestGap !== null && p.longestGap.days > 0 ? p.longestGap : null;
+    if (gap !== null) line.push('longest gap ' + daysText(gap.days));
+    var types = ['operational', 'learning', 'failure', 'retired'];
+    var counts = types.map(function (t) { return t + '  ' + p.byType[t]; });
+    counts.push('First signal: ' + p.first, 'Last signal: ' + p.last);
+    var rhythm = ['Signals per month'].concat(p.months.map(function (m) { return m.month + '  ' + m.count; }));
+    var gapValue = gap === null ? null : daysText(gap.days) + ', from ' + gap.from + ' to ' + gap.to;
+    if (gap !== null) rhythm.push('Longest gap: ' + gapValue + '.');
+    // 17.6 B4 (the structure rule, rows 7 to 10): the same facts as names and values; the lines stay as approved
+    var connections = [];
+    if (p.failures.total > 0) {
+      connections.push('Failure signals with a learning signal after them in this log: '
+        + p.failures.withLearning + ' of ' + p.failures.total);
+    }
+    connections.push('Learning signals in other logs on this device that point to this node: ' + p.cited);
+    if (p.witness !== null) {
+      connections.push(
+        'Witness words, the latest of each witness: ' + p.witness.real + ' real, ' + p.witness.notReal + ' not real',
+        'Different witness nodes: ' + p.witness.nodes,
+        'Different bases where these witness words were given: ' + p.witness.bases
+      );
+    }
+    // the same lines as names and values: cut at the colon
+    var connRows = connections.map(function (c) {
+      var at = c.indexOf(': ');
+      return { label: c.slice(0, at), value: c.slice(at + 2) };
+    });
+    var noticed = [];
+    if (p.noticed.longGap !== null) {
+      noticed.push('A gap of ' + daysText(p.noticed.longGap.days) + ' between two signals, from '
+        + p.noticed.longGap.from + ' to ' + p.noticed.longGap.to + '.');
+    }
+    if (p.noticed.even !== null) {
+      noticed.push('The ' + p.noticed.even.gaps + ' gaps between signals are all '
+        + daysText(p.noticed.even.days) + '.');
+    }
+    p.noticed.bare.forEach(function (name) {
+      noticed.push('The witness node ' + name + ' has no signals of its own, only witness words.');
+    });
+    var sections = [
+      {
+        heading: 'SIGNAL COUNTS', lines: counts,
+        table: { columns: null, rows: types.map(function (t) { return [t, String(p.byType[t])]; }) },
+        rows: [{ label: 'First signal', value: p.first }, { label: 'Last signal', value: p.last }],
+      },
+      {
+        heading: 'RHYTHM', lines: rhythm,
+        table: {
+          columns: ['month', 'signals'],
+          rows: p.months.map(function (m) { return [m.month, String(m.count)]; }),
+        },
+        rows: gap === null ? [] : [{ label: 'Longest gap', value: gapValue }],
+      },
+      { heading: 'CONNECTIONS', lines: connections, rows: connRows },
+    ];
+    // none noticed: no heading (D221 (2) 5)
+    if (noticed.length > 0) sections.push({ heading: 'NOTICED', lines: noticed });
+    return {
+      kind: 'patterns', heading: PATTERNS_HEADING, line: line.join(' · '),
+      showLabel: PATTERNS_SHOW, hideLabel: PATTERNS_HIDE,
+      sections: sections, footer: PATTERNS_FOOTER.slice(),
+    };
+  }
+
+  // `state.node` is { name, node }: the log name stays in the controller's state and is never drawn (D50); `node` is
+  // what the core answered (D59). The "post signal" button is there for a working node only: not for a retired one, and not
+  // for one whose log check is anything but PASS (D58, D38). It is off while the identity log is damaged, like Register Node.
+  function nodePanel(state) {
+    var shown = state.node.node;
+    var reg = shown.registration;
+    var passed = shown.logCheck === 'PASS'; // D38: anything else counts as a failed check
+    var fields = [
+      { label: 'node type', value: reg.nodeType },
+      { label: 'description', value: reg.description },
+    ];
+    // A registration with no 'location' leaves the row out, as contact is (D183 OD1 A).
+    if (isText(reg.location)) fields.splice(2, 0, { label: 'location', value: reg.location });
+    if (isText(reg.contact)) fields.push({ label: 'contact', value: reg.contact });
+    fields.push({ label: 'curation', value: reg.curation });
+    if (isText(reg.builtFrom)) fields.push({ label: 'built from', value: reg.builtFrom });
+    fields.push({ label: 'registered', value: timeText(reg.ts) });
+    var rows = shown.signals.map(function (s) {
+      var after = s.afterRetirement === true;
+      return {
+        time: timeText(s.ts),
+        type: s.type,
+        tone: after || SIGNAL_TONES.indexOf(s.type) === -1 ? 'dim' : s.type,
+        message: s.message,
+        successor: isText(s.successorShortId) ? 'successor: ' + s.successorShortId : null,
+        after: after ? 'after retirement' : null,
+      };
+    });
+    // The line after a posted signal ("Signal posted on <short id>.", D60 m) sits right under the header line.
+    var items = [{
+      kind: 'logcheck',
+      text: passed ? 'log check: PASS' : 'log check: FAILED',
+      tone: passed ? 'good' : 'error', // 17.6 B4: the words "log check: PASS" are green; they come from the real check
+      warning: null,
+    }];
+    // 17.6 B4 (the structure rule): the warnings of the top of the node view are one red block. Two versions of
+    // this log seen (D199, step 17.3b.4) is the core's own sentence, a warning and nothing more.
+    var topWarnings = [];
+    if (!passed) topWarnings.push("Do not rely on this node's log.");
+    if (isText(shown.forkWarning)) topWarnings.push(shown.forkWarning);
+    if (topWarnings.length > 0) items.push({ kind: 'redblock', lines: topWarnings });
+    if (state.notice) items.push(text(state.notice, 'good'));
+    items.push({ kind: 'fields', rows: fields });
+    // the patterns line, between the details box and the signals (step 17.4b, D221)
+    if (validPatterns(shown.patterns)) items.push(patternsItem(shown.patterns));
+    items.push({ kind: 'signals', heading: 'SIGNALS', empty: rows.length === 0 ? 'No signals yet.' : null, rows: rows });
+    // The witness words held about this node (D128, step 17.2): the receipt or stamp line only when the core's check
+    // gave one. The warning is the command line's, for a "not real" that has not been replaced.
+    var words = Array.isArray(shown.witnessWords) ? shown.witnessWords : [];
+    if (words.length > 0) {
+      items.push({
+        kind: 'witnesses', heading: 'WITNESS SIGNALS', rows: words.map(witnessRow),
+        warning: words.some(function (w) { return !w.replaced && w.word === 'not-real'; })
+          ? (shown.log === 'commons' ? WITNESS_WARNING_COMMONS : WITNESS_WARNING) : null,
+      });
+    }
+    // A node of a room (step 17.3b.2) is only read: it has no button but the way back, which is the same
+    // word as every list.
+    var inRoom = state.node.room === true;
+    var working = shown.retired !== true && passed && !inRoom;
+    return {
+      id: 'node',
+      header: 'NODE · ' + shown.shortId,
+      idPart: shown.shortId,
+      tag: shown.retired === true ? 'retired' : null,
+      back: button(inRoom ? 'room-back' : 'back-to-list', 'back to list', true),
+      // check in and witness are offered where "post signal" is, to a working node (W1, W14)
+      checkinAction: working ? button('check-in', 'check in', !identityDamaged(state.status)) : null,
+      witnessAction: working ? button('witness', 'witness', !identityDamaged(state.status)) : null,
+      // the whole id is copied in the main process for a witness; the window never holds it (W2)
+      copyIdAction: inRoom ? null : button('copy-node-id', 'copy node id', true),
+      action: shown.retired === true || !passed || inRoom
+        ? null : button('post-signal', 'post signal', !identityDamaged(state.status)),
+      // The library button (D114 (e)): any node can be added or removed, retired or not, whatever its log check says.
+      libraryAction: inRoom ? null
+        : button('library-node', shown.inLibrary === true ? 'remove from library' : 'add to library',
+        !identityDamaged(state.status)),
+      items: items,
+    };
+  }
+
+  // ---- the Post Signal form (D57, D62) ----
+  // `state.post` belongs to the node held in `state.node`. Its fields use the register form's shape: value, status, settled
+  // (the core's last answer: 'ok' or 'bad'), error and seq. `successor` holds the owner's choice ('none' or an index into
+  // `choices`), the choices, the state of the list ('idle', 'loading', 'ready' or 'failed') and its error text.
+  var SIGNAL_TYPE_LINES = {
+    operational: [
+      ['operational', 'work progressing as intended'],
+      ['failure', 'work cannot progress or method has failed'],
+      ['learning', 'something confirmed through direct experience or replication worth sharing'],
+      ['retired', 'work permanently done'],
+    ],
+    commons: [
+      ['operational', 'provision being fulfilled as described'],
+      ['failure', 'provision cannot be met'],
+      ['learning', 'something discovered worth sharing'],
+      ['retired', 'provision permanently ended'],
+    ],
+  };
+  var SIGNAL_TYPE_PLACEHOLDER = 'choose a signal type…';
+  var MESSAGE_PLACEHOLDER = 'factual, present tense';
+  var MESSAGE_LIMIT = 120;
+  var POST_PERMANENCE = 'A signal is public and can never be removed.'; // L1 (D224)
+  var RETIRING_FINAL = 'Retiring is final. No more signals can be posted on this node.';
+  var SUCCESSOR_HINT = 'register the successor before retiring this node';
+  var POSTING_WORD = 'posting…';
+  // The attach part (step 17.1g, D209 A1 to A4, N1 to N3; sheet 17.1-S1, P05 and P06). A1 to A3, S1 and S11 are
+  // the owner's words, exactly. Every other sentence in this part (the file's notes, the hidden-details question,
+  // a refusal) comes from the core, which takes them from src/attach-sentences.js.
+  var ATTACH_LABEL = 'attach a file';
+  var ATTACH_OPTIONAL = 'optional';
+  var ATTACH_CHOOSE = 'choose file';
+  var ATTACH_REMOVE = 'remove file';
+  // L2 (D224): one line for the file of a signal and of a design
+  var ATTACH_PUBLIC = 'An attached file is public as soon as it is stored, and can never be removed.';
+  var ATTACH_KEEP_COPY = 'Keep your own copy of every file you attach, because your backup holds only your logs.';
+  var ATTACH_NOT_ATTACHED = 'Nothing was attached and no signal was posted.';
+  function freshAttach() { return { file: null, note: null, error: null, busy: false }; }
+  function attachView(p) {
+    var a = p.attach;
+    var off = p.sending || a.busy;
+    var view = {
+      label: ATTACH_LABEL, optional: ATTACH_OPTIONAL, publicLine: ATTACH_PUBLIC,
+      chooseButton: button('choose-attachment', ATTACH_CHOOSE, !off), file: null, note: a.note, error: a.error,
+    };
+    if (a.file !== null) {
+      view.file = {
+        name: a.file.name, notes: a.file.notes, question: a.file.question, answered: a.file.answered,
+        removeButton: button('drop-attachment', ATTACH_REMOVE, !off), yes: null, no: null, keepLine: ATTACH_KEEP_COPY,
+      };
+      if (a.file.hidden) {
+        view.file.yes = { id: 'attach-clean-yes', label: 'yes', enabled: !off, selected: a.file.answered === 'yes' };
+        view.file.no = button('attach-clean-no', 'no', !off);
+      }
+    }
+    return view;
+  }
+
+  // Post is steady while a person types (D62 f): on once a type is chosen and the message is not empty, off only when the
+  // last answer the core gave for a field reported a problem, while sending, and after a refusal or a failure. While "retired"
+  // is chosen it also waits for the successor list to have answered, with the choices or with a failure.
+  function postReady(p) {
+    if (p.sending || p.refusal !== null || p.attach.busy) return false;
+    if (p.attach.file !== null && p.attach.file.hidden && p.attach.file.answered === null) return false;
+    var type = p.fields.signal_type;
+    var message = p.fields.message;
+    if (type.value === '' || message.value === '') return false;
+    if (type.settled === 'bad' || message.settled === 'bad') return false;
+    if (type.value === 'retired' && p.successor.status !== 'ready' && p.successor.status !== 'failed') return false;
+    return true;
+  }
+
+  function signalFieldView(f, base) {
+    return Object.assign({ required: true, value: f.value, count: null, limit: null, error: f.error, checking: f.status === 'checking', hint: null }, base);
+  }
+
+  // The choices carry the node's log name for the controller; the view gets an index in its place, never the name (D50).
+  function signalPanel(state) {
+    var p = state.post;
+    var shown = state.node.node;
+    var type = p.fields.signal_type;
+    var message = p.fields.message;
+    var retiring = type.value === 'retired';
+    var fields = [
+      signalFieldView(type, {
+        id: 'signal_type', label: 'signal type', kind: 'select', placeholder: SIGNAL_TYPE_PLACEHOLDER,
+        options: SIGNAL_TYPE_LINES[shown.log].map(function (t) { return { id: t[0], label: t[0] + ' — ' + t[1] }; }),
+      }),
+      signalFieldView(message, {
+        id: 'message', label: 'message', kind: 'text', placeholder: MESSAGE_PLACEHOLDER,
+        count: codePoints(message.value), limit: MESSAGE_LIMIT, rows: 2, half: false,
+      }),
+    ];
+    if (retiring) {
+      fields.push({
+        id: 'successor', label: 'successor node', required: false, kind: 'select', value: p.successor.value,
+        count: null, limit: null, error: p.successor.error, checking: false, hint: SUCCESSOR_HINT, placeholder: null,
+        options: [{ id: 'none', label: 'none' }].concat(p.successor.choices.map(function (c, i) {
+          return { id: String(i), label: c.shortId + ' · ' + c.log + ' · ' + c.description };
+        })),
+      });
+    }
+    return {
+      id: 'signal',
+      header: 'POST SIGNAL · ' + shown.shortId,
+      idPart: shown.shortId,
+      items: [{
+        kind: 'signalform',
+        log: shown.log,
+        fields: fields,
+        attach: type.value === 'learning' ? attachView(p) : null,
+        lines: retiring ? [POST_PERMANENCE, RETIRING_FINAL] : [POST_PERMANENCE],
+        refusal: p.refusal,
+        sending: p.sending,
+        sendingText: p.sending ? POSTING_WORD : null,
+        buttons: [button('submit-post', 'post', postReady(p)), button('cancel-post', 'cancel', !p.sending)],
+      }],
+    };
+  }
+
+  // The columns of the node list (D58): the head text, which row field fills the cell, and the cell's class. The page
+  // draws exactly these, so no field name lives in renderer.js. The heads "location" and "signals" are lowercase text that
+  // the style sheet draws in capitals, like the others.
+  var LIST_COLUMNS = [
+    { head: 'NODE', field: 'shortId', cell: 'nid' },
+    { head: 'TYPE', field: 'nodeType', cell: 'ntype' },
+    { head: 'DESCRIPTION', field: 'description', cell: 'ndesc' },
+    { head: 'location', field: 'location', cell: 'nloc' },
+    { head: 'signals', field: 'signalCount', cell: 'nsig' },
+  ];
+
+  // ---- export and import of backups (step 10.6, D66, D67) ----
+  // The words are D66's. No path, key or log name is ever built into them: a node is named by its description, a file by its name.
+
+  var EXPORT_WAITING = 'Saving the backup…';
+  var IMPORT_WAITING = 'Importing the backup…';
+  var RESTORE_HINT = 'Restore needs the identity file and every node file from the same backup.';
+  // The owner's sentences for a log missing from a series (D84 (c), D86). They never hold a log name (D50).
+  // 17.6 B1.7 replaces the first sentence; the second is the old one. The backup sentence waits for the owner's answer.
+  var GAP_LIST = 'One of your logs is missing: a later one exists, but an earlier one does not. '
+    + 'Your logs may have been cut or damaged. The later logs are still shown.';
+  // B1.8 (17.6)
+  var GAP_BACKUP = 'One of your logs is missing: a later one exists, but an earlier one does not. '
+    + 'Your logs may have been cut or damaged. This backup cannot be fully restored.';
+
+  function filesText(n) { return n === 1 ? '1 file' : n + ' files'; }
+
+  // "2 files brought new entries, 1 was already up to date"
+  function countsText(updated, upToDate) {
+    return (updated === 1 ? '1 file' : updated + ' files') + ' brought new entries, '
+      + (upToDate === 1 ? '1 was' : upToDate + ' were') + ' already up to date';
+  }
+
+  // One line of the INCOMPLETE BACKUP block for a file that was not saved.
+  function notSavedText(n) {
+    var what = n.file === 'identity.angx' ? 'your identity' : (n.node ? 'the node "' + n.node + '"' : 'a node');
+    return n.file + ': ' + what + ' ' + n.reason + ', so it was not saved';
+  }
+
+  function incompleteBlock(reply) {
+    var lines = [{ text: reply.saved === 0 ? 'No files were saved.' : 'Saved ' + reply.saved + ' of ' + reply.total + ' files in the folder you chose.', detail: false }];
+    reply.notSaved.forEach(function (n) { lines.push({ text: notSavedText(n), detail: true }); });
+    if (reply.gap === true) lines.push({ text: GAP_BACKUP, detail: false });
+    lines.push({ text: 'Do not rely on this backup.', detail: false });
+    return { heading: 'INCOMPLETE BACKUP', lines: lines };
+  }
+
+  function stoppedBlock(reply) {
+    var lines = [
+      { text: (reply.updated + reply.upToDate) === 0 ? 'Nothing was imported before the stop.' : 'Imported before the stop: ' + countsText(reply.updated, reply.upToDate) + '.', detail: false },
+      { text: 'Refused: ' + reply.file + ': ' + hideKeys(reply.reason), detail: true },
+      { text: 'Nothing from that file was written.', detail: false },
+    ];
+    if (reply.notTried > 0) lines.push({ text: 'Not tried: ' + filesText(reply.notTried) + '.', detail: false });
+    return { heading: 'IMPORT STOPPED', lines: lines };
+  }
+
+  function plainBlock(heading, sentence) { return { heading: heading, lines: [{ text: sentence, detail: false }] }; }
+
+  // The two buttons are on while the list shows and nothing is open, waiting or being written (D66, and the node view is
+  // dimmed because the results are drawn on the list).
+  function backupEnabled(state) {
+    return showsTabs(state) && !state.form && !state.post && !state.node && !state.opening && !state.backupWaiting
+      && !state.pick && !state.libraryAsk && !state.libraryWorking && !state.session;
+  }
+
+  function backupFor(state) {
+    var enabled = backupEnabled(state);
+    return { export: button('export-backup', 'export backup', enabled), import: button('import-backup', 'import backup', enabled) };
+  }
+
+  // ---- the Library tab (step 9.9, D114 (b), (c), (f)) ----
+  // The words are the owner's, exactly. No key row and no copy button before step 9.10: nothing serves the library yet.
+  // Changed by the owner 2026-11-29 (D217): the library may also list nodes the steward replicates and chose to add.
+  var LIBRARY_WHAT_IT_IS = 'Your library is a list of your own nodes and of nodes you replicate and chose to add. '
+    + 'While it is on, anyone with its key can read the list and see that your own nodes belong to the same steward.';
+  var LIBRARY_DAMAGED = 'The library is off because its settings could not be read.';
+  var NOTE_LIBRARY_ON = 'The library is on. It is served from this machine while sync is running.';
+  var NOTE_LIBRARY_OFF =
+    'The library is off. It is no longer served from this machine, but copies already taken stay.';
+  var NOTE_KEY_COPIED = 'Library key copied.';
+  var COPY_FAILED = 'The library key could not be copied. Try again.';
+  var NOTE_ADDED_OFF = 'This node is now in your library. It is listed only while the library is on.';
+  var NOTE_ADDED_ON = 'This node is now in your library.';
+  var NOTE_REMOVED =
+    'This node has been removed from your library. It is no longer listed, but copies already taken stay.';
+  var NOTE_NOT_ADDED = 'This node was registered but not added to your library.';
+  var LIBRARY_ASK = {
+    on: {
+      head: 'SWITCH THE LIBRARY ON',
+      ask: 'Switch the library on? Anyone with its key will be able to read the list of nodes in it.',
+    },
+    off: {
+      head: 'SWITCH THE LIBRARY OFF',
+      ask: 'Switch the library off? It will no longer be served from this machine, but copies already taken stay.',
+    },
+    add: { head: 'ADD TO LIBRARY', ask: 'Add this node to your library? It is listed only while the library is on.' },
+    // L-w1 of D209 (6), the owner's words: a node of someone else, added to the library (step 17.3b.3)
+    'add-replicated': {
+      head: 'ADD TO LIBRARY', ask: 'Adding this node to your library shows publicly that you replicate it. Add it?',
+    },
+    'remove-replicated': {
+      head: 'REMOVE FROM LIBRARY',
+      ask: 'Remove this node from your library? It will no longer be listed, but copies already taken stay.',
+    },
+    remove: {
+      head: 'REMOVE FROM LIBRARY',
+      ask: 'Remove this node from your library? It will no longer be listed, but copies already taken stay.',
+    },
+  };
+
+  function micro(t, spaced) { return { kind: 'micro', text: t, spaced: spaced }; }
+
+  function libraryRow(n) {
+    return {
+      shortId: n.shortId,
+      nodeType: n.nodeType === null ? 'unknown' : n.nodeType,
+      description: n.description === null ? '(unreadable)' : n.description,
+      // The key is quoted because a source check in test/app-screens.test.js bans this word unquoted.
+      'location': n.location === null ? '(unreadable)' : n.location,
+      signalCount: n.signalCount,
+    };
+  }
+
+  function libraryPanel(state) {
+    var lib = state.library;
+    var items = [];
+    if (state.notice) items.push(text(state.notice, 'good'));
+    if (lib.problem === 'damaged') {
+      items.push(text(LIBRARY_DAMAGED, 'error'));
+    } else {
+      // The green note of a switch already says whether the library is on or off, so the plain line is not drawn
+      // with it.
+      if (state.notice !== NOTE_LIBRARY_ON && state.notice !== NOTE_LIBRARY_OFF) {
+        items.push(text(lib.on ? 'The library is on.' : 'The library is off.'));
+      }
+      items.push(text(LIBRARY_WHAT_IT_IS, 'grey'));
+      // The key row and its button exist only while the library is on (D114 (c)).
+      if (lib.on && typeof lib.key === 'string') {
+        items.push({
+          kind: 'key', label: 'library key', key: lib.key, copy: button('copy-library-key', 'copy library key', true),
+        });
+      }
+      items.push(micro('IN YOUR LIBRARY', false));
+      if (lib.nodes.length === 0) items.push(text('There are currently no nodes in your library.', 'grey'));
+      else items.push({ kind: 'nodes', plain: true, rows: lib.nodes.map(libraryRow) });
+    }
+    // The replicated nodes moved out of this tab into the tab "replicated", which sits next to it (step
+    // 17.3b.3, D209 (6); the Library tab has no button for it, owner 2026-11-29).
+    return {
+      id: 'library',
+      header: 'YOUR LIBRARY',
+      action: button('library-switch', lib.on ? 'switch off' : 'switch on', true),
+      columns: LIST_COLUMNS,
+      items: items,
+    };
+  }
+
+  // ---- the check-in, witness and forget screens (step 17.2, D212) ----
+  // The command line's own flow runs in the main process; this panel shows its lines, its one question with fixed
+  // buttons, and, before it starts, the boxes the steward types into. Whatever the command printed is drawn as plain
+  // text; the rows of a numbered question get a button each (W12 "see" on the consent screen).
+  // The five line screens (step 17.3b.5, D218; rows 2 to 6, 11 to 16 and 18 of the decision message, D215 (3) Q1 to
+  // Q3). `s.line` holds what the file part has: the way ('make' or 'send'), the folder shown and its answer, the file's
+  // name.
+  var LINE_HEADERS = {
+    propose: 'PROPOSE LINE', accept: 'ACCEPT LINE', withdraw: 'WITHDRAW LINE', cut: 'CUT LINE', cosign: 'SECOND PEER',
+  };
+  var LINE_GO = {
+    propose: 'propose line', accept: 'accept line', withdraw: 'withdraw line', cut: 'cut line', cosign: 'cosign line',
+  };
+  var LINE_Q1 = 'Make a new file for the second peer to sign, or send a file the second peer has signed?';
+  var LINE_FOLDER_Q = 'Save the file in this folder?';
+  var SIGN_QUESTION = 'Sign as second peer?';
+
+  // The steward's own nodes a line can be signed by, by their descriptions; the index is the choice, never a log name.
+  function ownNodes(state) {
+    return (state.nodes || []).filter(function (n) { return n.retired !== true; });
+  }
+
+  function lineGoEnabled(s) {
+    if (s.kind === 'propose' || s.kind === 'accept') {
+      return s.line.mode === 'make' ? s.line.folderOk === true : (s.line.mode === 'send' && s.line.name !== null);
+    }
+    if (s.kind === 'cosign') return s.line.name !== null;
+    return true;
+  }
+
+  function lineFormItems(s, state) {
+    var items = [];
+    var needsWay = s.kind === 'propose' || s.kind === 'accept';
+    if (needsWay && s.line.mode === null) {
+      items.push(text(LINE_Q1));
+      items.push(buttons(
+        button('line-mode-make', 'make a new file'), button('line-mode-send', 'send a signed file'),
+        button('session-cancel', 'cancel'),
+      ));
+      return items;
+    }
+    var fields = [{
+      id: 'node', label: 'your node', kind: 'select', value: s.fields.node, placeholder: null,
+      options: ownNodes(state).map(function (n, i) {
+        return { id: String(i), label: n.description === null ? n.shortId : n.description };
+      }),
+    }, { id: 'address', label: 'base address', value: s.fields.address, placeholder: null },
+    { id: 'code', label: 'code', value: s.fields.code, placeholder: null }];
+    if (s.kind === 'withdraw') {
+      fields.push({
+        id: 'reason', label: 'reason', optional: true, value: s.fields.reason, placeholder: null, wrap: true, limit: 120,
+      });
+    }
+    if (s.kind === 'cut') {
+      fields.push({ id: 'reason', label: 'reason', value: s.fields.reason, placeholder: null, wrap: true, limit: 120 });
+    }
+    items.push({ kind: 'inputs', fields: fields });
+    if (needsWay && s.line.mode === 'make') {
+      if (s.line.folder === null) {
+        items.push(buttons(button('line-choose', 'choose folder')));
+      } else {
+        items.push(text(s.line.folder));
+        if (s.line.folderOk !== true) {
+          items.push(text(LINE_FOLDER_Q));
+          items.push(buttons(button('line-folder-yes', 'yes'), button('line-folder-no', 'no')));
+        }
+      }
+    } else if (needsWay || s.kind === 'cosign') {
+      if (s.line.name === null) items.push(buttons(button('line-choose', 'choose file')));
+      else items.push(text(s.line.name));
+    }
+    items.push(buttons(button('session-go', LINE_GO[s.kind], lineGoEnabled(s)), button('session-cancel', 'cancel')));
+    return items;
+  }
+
+  function sessionFormItems(s, state) {
+    if (LINE_HEADERS[s.kind]) return lineFormItems(s, state);
+    var address = { id: 'address', label: 'base address', value: s.fields.address, placeholder: null };
+    var code = { id: 'code', label: 'code', value: s.fields.code, placeholder: null };
+    if (s.kind === 'checkin') {
+      return [
+        text(JOIN_TEXT),
+        { kind: 'inputs', fields: [address, code] },
+        buttons(button('session-go', 'check in'), button('session-cancel', 'cancel')),
+      ];
+    }
+    if (s.kind === 'witness') {
+      return [
+        {
+          kind: 'inputs',
+          fields: [
+            { id: 'nodeId', label: 'node id', value: s.fields.nodeId, placeholder: NODE_ID_PLACEHOLDER },
+            {
+              id: 'message', label: 'message', value: s.fields.message, placeholder: MESSAGE_PLACEHOLDER,
+              wrap: true, limit: 120,
+            },
+            address, code,
+          ],
+        },
+        buttons(
+          button('session-real', 'real'), button('session-not-real', 'not real'), button('session-cancel', 'cancel'),
+        ),
+      ];
+    }
+    return [];
+  }
+
+  function sessionPanel(state) {
+    var s = state.session;
+    var header = s.kind === 'checkin' ? 'CHECK IN'
+      : (s.kind === 'witness' ? 'WITNESS' : (LINE_HEADERS[s.kind] || null));
+    if (s.stage === 'form') return { id: 'session', header: header, items: sessionFormItems(s, state) };
+    var st = s.st;
+    var q = st.question;
+    var lists = q !== null && (q.kind === 'seepick' || q.kind === 'seepickmore');
+    var rows = q !== null && (q.kind === 'see' || q.kind === 'number' || lists) ? q.rows : [];
+    var items = [];
+    // 17.6 (last small round): when every row of a list is a line of this base ("A and B, you proposed it on
+    // <date>"), the rows are one table with the columns line, your action and date; the acts are the words "view" and
+    // "choose" (17.7), never a bare number
+    var LINE_ROW = /^(.*), you (proposed|accepted|signed) it on (\d{4}-\d{2}-\d{2})$/;
+    var lineRows = lists ? rows.map(function (r) { return LINE_ROW.exec(r.text); }) : [];
+    var asTable = lists && rows.length > 0 && lineRows.every(function (m) { return m !== null; });
+    var table = null;
+    st.lines.forEach(function (line) {
+      if (line === '' || GIVEN_WAY.indexOf(line) !== -1) return;
+      var row = null;
+      var rowAt = -1;
+      rows.forEach(function (r, i) { if (line === r.n + '  ' + r.text) { row = r; rowAt = i; } });
+      if (row !== null && lists && asTable) {
+        if (table === null) {
+          table = { kind: 'table', heading: null, columns: ['line', 'your action', 'date'], rows: [] };
+          items.push(table);
+        }
+        var m = lineRows[rowAt];
+        table.rows.push({
+          cells: [m[1], m[2], m[3]],
+          buttons: [button('session-see-' + row.n, 'view'), button('session-choose-' + row.n, 'choose')],
+        });
+      } else if (row !== null && lists) {
+        // a list of lines or of "not real" (step 17.3b.5): "view" shows one in full, "choose" takes it (17.7)
+        items.push({
+          kind: 'rowbuttons', text: line, sub: null,
+          buttons: [button('session-see-' + row.n, 'view'), button('session-choose-' + row.n, 'choose')],
+        });
+      } else if (row !== null) {
+        var rowButton = q.kind === 'see'
+          ? button('session-see-' + row.n, 'view') : button('session-pick-' + row.n, String(row.n));
+        items.push({ kind: 'row', text: line, button: rowButton });
+      } else {
+        // 17.6 F1: the one sentence that says the base cannot be reached has no "Error:" in front of it
+        if (line === 'Error: ' + SESSION_UNREACHABLE) items.push(text(SESSION_UNREACHABLE, 'error'));
+        else items.push(text(line, /^Error: /.test(line) ? 'error' : 'normal'));
+      }
+    });
+    // the room, while the check-in waits for its end (step 17.3b.2); a node opened from it replaces the whole panel
+    if (s.room && s.room.node) return roomNodePanel(state);
+    if (q !== null && q.kind === 'enter') roomItems(state).forEach(function (item) { items.push(item); });
+    if (q !== null) {
+      // 17.6 F2: a list of lines or of "not real" has its own buttons; the hint to type is never shown
+      if (q.text !== '' && !lists) items.push(text(q.text));
+      if (q.kind === 'yesno' || q.kind === 'see') {
+        // the second peer's question has its own two words (row 18, D213 (5)); the answers sent are still yes and no
+        if (q.text === SIGN_QUESTION) {
+          items.push(buttons(button('session-yes', 'sign as second peer'), button('session-no', 'do not sign')));
+        } else {
+          items.push(buttons(button('session-yes', 'yes'), button('session-no', 'no')));
+        }
+      }
+      if (lists) {
+        var listButtons = q.kind === 'seepickmore' ? [button('session-more', 'more'), button('session-no', 'no')] : [];
+        listButtons.push(button('session-cancel', 'cancel'));
+        items.push(buttons.apply(null, listButtons));
+      }
+      if (q.kind === 'enter') items.push(buttons(button('session-end-checkin', 'end check-in')));
+    } else if (st.done === null) {
+      items.push(buttons(button('session-cancel', 'cancel')));
+    } else {
+      if (s.kind === 'witness' && st.done.code === 0) items.push(text(WITNESS_POSTED, 'good'));
+      items.push(buttons(button('back-to-list', 'back to list')));
+    }
+    return { id: 'session', header: header, items: items };
+  }
+
+  // The places (finding 5, W5, W18, W19): a row for each copy and each slip, by name. "forget" is the command line's
+  // `slips forget` with its two approved questions, for every slip (no per-slip behaviour).
+  function placesPanel(state) {
+    var p = state.places;
+    var items = [];
+    // 17.7 K3 (D239): what a place is, first under the PLACES heading
+    items.push(text(PLACES_SENTENCE));
+    if (state.notice) items.push(text(state.notice, 'good'));
+    // 17.6 B4 (F20 A, B4.1 to B4.3): one row for each base with its count and latest date and, when the base is on the
+    // list of bases, its "open" button; then SLIPS with "forget" in its own heading row. A node description on the left
+    // of a slip, its time in grey on the right.
+    var groups = [];
+    p.copies.forEach(function (c) {
+      var g = groups.filter(function (x) { return x.name === c.baseName; })[0];
+      if (g === undefined) { g = { name: c.baseName, count: 0, latest: '' }; groups.push(g); }
+      g.count += 1;
+      if (c.date > g.latest) g.latest = c.date;
+    });
+    var rows = state.bases.map(function (b) {
+      var g = groups.filter(function (x) { return x.name === b.name; })[0];
+      return { name: b.name, g: g, open: b.index };
+    });
+    groups.forEach(function (g) {
+      if (!rows.some(function (r) { return r.name === g.name; })) rows.push({ name: g.name, g: g, open: null });
+    });
+    if (rows.length > 0) items.push({ kind: 'micro', text: 'COPIES LEFT', spaced: false });
+    // (the structure rule, owner answer 5 A: a table with columns; the approved B4.2 sentence is the value of "copies")
+    if (rows.length > 0) {
+      items.push({
+        kind: 'table', heading: null, columns: ['base', 'copies'],
+        rows: rows.map(function (r) {
+          var sub = r.g === undefined ? 'no copy' // 17.6 F4
+            : (r.g.count === 1 ? '1 copy, on ' + r.g.latest : r.g.count + ' copies, the latest on ' + r.g.latest);
+          return { cells: [r.name, sub], button: r.open === null ? null : button('base-open-' + r.open, 'open') };
+        }),
+      });
+    }
+    // "refresh" shows only when there is a base, so a places tab with none is as it was (step 17.3b.4, D218). The
+    // query moved to "search" (17.5b).
+    if (state.bases.length > 0) {
+      items.push(buttons(
+        button('refresh-places', 'refresh', state.refreshing !== true),
+      ));
+      items.push(text(REPLICATED_NETWORK, 'grey'));
+    }
+    items.push({ kind: 'section', text: 'SLIPS', button: button('forget-slips', 'forget', p.slips.length > 0) });
+    // 17.6 B5: the slips are one table box like the copies: the node left, the time right
+    if (p.slips.length > 0) {
+      items.push({
+        kind: 'table', heading: null, columns: null, align: ['', 'right'],
+        rows: p.slips.map(function (s) { return { cells: [s.nodeName, localTimeText(s.ts)], button: null }; }),
+      });
+    } else {
+      items.push(text(NO_SLIPS_TEXT));
+    }
+    return { id: 'places', header: 'PLACES', action: null, items: items };
+  }
+
+  // The base view (step 17.3b.4, D218; sheet 17.3-S1 frame 2): the command line's own lines for one base, and the
+  // five line buttons (row 6 is "cosign line"). It has the way back and nothing that reaches the network.
+  // 17.6 B4 (the structure rule, owner 2026-12-07, rows 1 to 6): the lines the core gives for a base or a found node
+  // become a box of facts (names left, values right), the witness words a table, and every warning one red block.
+  // Every sentence is the approved one, cut at its colon or its comma into a name and a value; a line that is not
+  // known is kept as it is, as a plain line, so nothing is dropped.
+  function structureLines(lines) {
+    var rows = [];
+    var words = [];
+    var red = [];
+    var lead = [];
+    var tail = [];
+    lines.forEach(function (line) {
+      if (line === '') return;
+      var m;
+      var known = true;
+      if ((m = /^Base: (.*)$/.exec(line))) rows.push({ label: 'base', value: m[1] });
+      else if ((m = /^Base ID: (.*)$/.exec(line))) rows.push({ label: 'base id', value: m[1] });
+      else if ((m = /^Reached, (.*)\.$/.exec(line))) rows.push({ label: 'reached', value: m[1] });
+      else if ((m = /^Why: (your place .*)\.$/.exec(line))) rows.push({ label: 'route', value: m[1] });
+      else if (/^Nothing new from this base/.test(line)) rows.push({ label: 'status', value: line });
+      else if ((m = /^(Real|Not real), by (.+), (in your own place|\d+ steps? away): (.*)$/.exec(line))) {
+        words.push({ cells: [m[2] + ', ' + m[3], m[1], m[4]], button: null });
+      } else if (/^Warning:|^You said "not real"/.test(line)) red.push(line);
+      else known = false;
+      if (!known) (rows.length + words.length + red.length === 0 ? lead : tail).push(line);
+    });
+    var items = lead.map(function (l) { return text(l); });
+    if (rows.length > 0) items.push({ kind: 'fields', rows: rows });
+    if (words.length > 0) {
+      items.push({ kind: 'table', heading: 'WITNESS SIGNALS', columns: ['who', 'word', 'message'], rows: words });
+    }
+    if (red.length > 0) items.push({ kind: 'redblock', lines: red });
+    return items.concat(tail.map(function (l) { return text(l); }));
+  }
+
+  function basePanel(state) {
+    var v = state.baseView;
+    return {
+      id: 'base', header: 'BASE VIEW',
+      top: {
+        back: button('back-to-list', 'back to list'),
+        actions: [
+          button('line-propose', 'propose line'), button('line-accept', 'accept line'),
+          button('line-withdraw', 'withdraw line'), button('line-cut', 'cut line'),
+          button('line-cosign', 'cosign line'),
+        ],
+      },
+      items: structureLines(v.lines),
+    };
+  }
+
+  // The search tab (step 17.5b; wording S1 to S13 of 2026-12-01, the first and last lines reused from D198):
+  // one box, a type dropdown, two rows of choices, "search", then one row for each node found with "open".
+  // It reads only the copies held; the last line says so. A row opens the node view, which offers "replicate"
+  // only for a node the steward does not own and does not replicate already.
+  var SEARCH_HELP_FIRST = 'Search the nodes your places reach, by what their logs say.';
+  var SEARCH_HELP_LAST = 'It reads only the copies you hold, from your places. Nothing is sent.';
+  var SEARCH_NOTHING = 'Nothing found.';
+  var SEARCH_NO_PLACES = 'You have no places yet, so only the nodes you replicate are searched.';
+  var SEARCH_REPLICATED = 'This node is on your list to replicate. It is copied while sync is running.';
+  var SEARCH_LOGS = ['any', 'operational', 'commons'];
+  var SEARCH_WITNESSED = ['any', 'witnessed', 'not witnessed'];
+  function searchTypes() {
+    var ids = [];
+    ['operational', 'commons'].forEach(function (log) {
+      NODE_TYPES[log].forEach(function (t) { if (ids.indexOf(t[0]) === -1) ids.push(t[0]); });
+    });
+    return ids;
+  }
+  function choiceRow(kind, words, chosen) {
+    return buttons.apply(null, words.map(function (w) {
+      return { id: 'search-' + kind + '-' + w.replace(' ', '-'), label: w, enabled: true, selected: w === chosen };
+    }));
+  }
+  function searchPanel(state) {
+    var s = state.search;
+    if (s.node !== null) {
+      var nodeItems = structureLines(s.node.lines);
+      if (s.node.note !== null) nodeItems.push(text(s.node.note, 'good'));
+      var nodeActions = [];
+      if (s.node.replicable) nodeActions.push(button('search-replicate', 'replicate', s.busy !== true));
+      return {
+        id: 'search-node', header: 'NODE · ' + s.node.name, items: nodeItems,
+        top: { back: button('back-to-list', 'back to list'), actions: nodeActions },
+      };
+    }
+    var items = [text(SEARCH_HELP_FIRST, 'grey')];
+    items.push({
+      kind: 'inputs', setter: 'search',
+      fields: [
+        { id: 'text', label: 'text', value: s.fields.text, placeholder: null },
+        {
+          id: 'type', label: 'type', kind: 'select', value: s.fields.type,
+          options: [{ id: 'any', label: 'any' }].concat( // B4.5 (17.6): "type" is said once, as the label
+            searchTypes().map(function (t) { return { id: t, label: t }; }),
+          ),
+        },
+      ],
+    });
+    items.push({ kind: 'fieldlabel', text: 'log:', form: true });
+    items.push(choiceRow('log', SEARCH_LOGS, s.fields.log));
+    items.push({ kind: 'fieldlabel', text: 'witnessed:', form: true });
+    items.push(choiceRow('witnessed', SEARCH_WITNESSED, s.fields.witnessed));
+    items.push(buttons(button('run-search', 'search', s.busy !== true)));
+    if (s.result !== null) {
+      if (s.result.rows.length === 0) {
+        items.push(text(SEARCH_NOTHING));
+        if (!s.result.places) items.push(text(SEARCH_NO_PLACES, 'grey'));
+      }
+      s.result.rows.forEach(function (r) {
+        var sub = r.lines.slice(1).map(function (l) { return l.replace(/^\s+/, ''); }).join(' · ');
+        items.push({
+          kind: 'rowbuttons', text: r.lines[0], sub: sub === '' ? null : sub,
+          buttons: [button('search-open-' + r.index, 'open')],
+        });
+      });
+      // 17.6: the bases that answered or did not, and what is said about them, are one block under the results
+      var baseLines = s.result.bases.filter(function (line) { return line !== ''; })
+        .map(function (line) { return line.replace(/^\s+/, ''); });
+      if (baseLines.length > 0) items.push({ kind: 'greyblock', lines: baseLines });
+    }
+    items.push(text(SEARCH_HELP_LAST, 'grey'));
+    return { id: 'search', header: 'SEARCH', items: items };
+  }
+
+  // ---- the tab "replicated" (step 17.3b.3, D217; sheet 17.3-S1, frame 1) ----
+  // The words are the owner's: the heading, the note, the box label "node id" and its hint "64 characters", the buttons
+  // "replicate", "refresh", "add to library" and "stop replicating" (rows 1 to 9 of the decision message, D213 (5),
+  // D215 (3)), and row 12 under the two buttons that reach the network (the answer of 2026-11-29). A node
+  // of someone else is named by its own description (cleaned in the core); one with no copy yet says
+  // "no copy yet", as the old Library tab did.
+  var REPLICATED_NOTE = 'Only you see this list. A node shows publicly only when you add it to your library.';
+  // L5 (D224): under "replicate", "refresh" and "save the file", the buttons that reach the network
+  var PLACES_SENTENCE = 'Your places are the bases where you left a copy of a node in person.'; // K3, D239
+  // K4, D239 (the sentence is one line of text, split here only to keep the source lines short)
+  var REPLICATED_NETWORK = 'This fetches a copy from other machines on the internet, '
+    + 'and anyone watching the network may see that your device asked.';
+  var ID_HINT = '64 characters';
+
+  function replicatedPanel(state) {
+    var r = state.replicated;
+    var busy = state.refreshing === true;
+    var items = [];
+    items.push(text(REPLICATED_NOTE, 'grey'));
+    items.push({
+      kind: 'inputs', setter: 'replicate',
+      fields: [{ id: 'replicateId', label: 'node id', value: state.replicateId, placeholder: ID_HINT }],
+    });
+    items.push(buttons(
+      button('replicate-node', 'replicate', !busy),
+      button('refresh-replicated', 'refresh', !busy && r.rows.length > 0),
+    ));
+    items.push(text(REPLICATED_NETWORK, 'grey'));
+    r.rows.forEach(function (row) {
+      items.push({
+        kind: 'rowbuttons',
+        text: row.held ? row.name : 'no copy yet',
+        sub: row.held ? row.line : row.shortKey,
+        buttons: [
+          button('replicated-library-' + row.index,
+            row.inLibrary ? 'remove from library' : 'add to library', row.held && !busy),
+          button('replicated-stop-' + row.index, 'stop replicating', !busy),
+        ],
+      });
+    });
+    return { id: 'replicated', header: 'REPLICATED NODES', items: items };
+  }
+
+  // ---- the tab "designs" (step 17.4c, D223; sheet 17.4c-S1, version 2, approved 2026-11-30) ----
+  // The words are the owner's, recorded in D223 (3): the empty sentences, the hint, the pointer sentences (reused from
+  // the command line), the two lines about a file, the row, the headers and the two damaged-design sentences. A
+  // design is named by its description, never by a log name or an id (D50); the window works by row numbers.
+  var DESIGNS_EMPTY = {
+    title: 'No designs yet',
+    text: 'A design is a set of plans others can build from. Press + new design to add your first one.', // B3.5 (17.6)
+  };
+  var KEPT_HEADING = 'KEPT DESIGNS';
+  var KEPT_EMPTY = 'No designs are kept yet. A design is kept when sync finds one that a pointer names.';
+  var DESIGN_OPEN_HINT = 'Others can point to your design only if this is yes.';
+  var DESIGN_DAMAGED_OWN = 'One of your designs failed its check and cannot be shown.';
+  var DESIGN_DAMAGED_KEPT = 'One kept design failed its check and cannot be shown.';
+  var DESIGN_FILE_LABEL = 'file';
+  var DESIGN_FILE_PUBLIC = ATTACH_PUBLIC; // L2 (D224): A22, A23 and A24 are one line
+  // L3 (D224); the second sentence stays as a plain hint (owner decision 3 A of the 17.4d message)
+  var POINTER_PUBLIC = [
+    'A pointer is public and can never be removed.',
+    'A pointer is not a witness. It only makes the design easier to find.',
+  ];
+  var POINTER_ASK = 'Post this pointer?';
+  var TAKE_BACK_ASK = 'Take back your pointer to this design?';
+  var DESIGN_DOMAINS = ['food', 'water', 'shelter', 'health', 'energy', 'connectivity', 'tools', 'knowledge'];
+  var YES_NO = [{ id: 'yes', label: 'yes' }, { id: 'no', label: 'no' }];
+
+  function designLine(d) {
+    return d.description + '  ' + d.domain + ' · open to pointers: ' + (d.openToPointers ? 'yes' : 'no');
+  }
+
+  // 17.6 B4 (the structure rule, owner answer 5 A): the designs of one list are a table with columns; a damaged design
+  // keeps its own red line.
+  function designRowItems(rows, kind, damaged) {
+    var good = rows.filter(function (d) { return d.valid; });
+    var out = [];
+    if (good.length > 0) {
+      out.push({
+        kind: 'table', heading: null, columns: ['description', 'domain', 'open to pointers'],
+        rows: good.map(function (d) {
+          return {
+            cells: [d.description, d.domain, d.openToPointers ? 'yes' : 'no'],
+            button: button('design-open-' + kind + '-' + d.index, 'open'),
+          };
+        }),
+      });
+    }
+    rows.forEach(function (d) { if (!d.valid) out.push(text(damaged, 'error')); });
+    return out;
+  }
+
+  function designNotes(d) {
+    var items = [];
+    (d.note || []).forEach(function (n) { items.push(text(n.text, n.tone)); });
+    if (d.error) items.push(text(d.error, 'error'));
+    return items;
+  }
+
+  function designListPanel(state) {
+    var d = state.designs;
+    var items = [buttons(button('design-new', '+ new design'))].concat(designNotes(d));
+    if (d.own.length === 0) items.push({ kind: 'empty', title: DESIGNS_EMPTY.title, text: DESIGNS_EMPTY.text });
+    else items = items.concat(designRowItems(d.own, 'own', DESIGN_DAMAGED_OWN));
+    items.push({ kind: 'micro', text: KEPT_HEADING, spaced: true }); // 17.6 B5: a heading in the style of DESIGNS
+    if (d.kept.length === 0) items.push(text(KEPT_EMPTY, 'grey'));
+    else items = items.concat(designRowItems(d.kept, 'kept', DESIGN_DAMAGED_KEPT));
+    return { id: 'designs', header: 'DESIGNS', items: items };
+  }
+
+  function designDetailPanel(d) {
+    var row = d[d.kind][d.index];
+    // 17.6 B4 (the structure rule, rows 11 and 12): a box of facts, the header just "DESIGN", the acts at the top
+    var rows = [{ label: 'description', value: row.description }, { label: 'domain', value: row.domain },
+      { label: 'open to pointers', value: row.openToPointers ? 'yes' : 'no' }];
+    if (d.kind === 'own' && typeof row.source === 'string') rows.push({ label: 'source', value: row.source });
+    var items = [{ kind: 'fields', rows: rows }];
+    var labels = [];
+    if (d.kind === 'own') labels.push(button('design-version', 'new version'));
+    else {
+      labels.push(row.pointed
+        ? button('design-takeback', 'take back my pointer') : button('design-point', 'point to this design'));
+    }
+    labels.push(button('design-copy-id', 'copy design id'));
+    if (d.kind === 'kept' && row.hasFile) labels.push(button('design-save-file', 'save the file'));
+    // L5 (D224): "save the file" goes to the network when it is pressed
+    if (d.kind === 'kept' && row.hasFile) items.push(text(REPLICATED_NETWORK, 'grey'));
+    return {
+      id: 'designs', header: 'DESIGN', items: items.concat(designNotes(d)),
+      top: { back: button('back-to-list', 'back to list'), actions: labels },
+    };
+  }
+
+  function designReady(form) {
+    if (form.sending || form.attach.busy) return false;
+    return !(form.attach.file !== null && form.attach.file.hidden && form.attach.file.answered === null);
+  }
+
+  // The file part of the design form: the label of the client's attach part with the design's own lines (A22, A24); the
+  // "keep your own copy" line of a signal is not shown here (the approved sheet has none).
+  function designAttachView(form) {
+    var view = attachView(form);
+    view.label = DESIGN_FILE_LABEL;
+    view.optional = ATTACH_OPTIONAL; // 17.6 B4: "optional" is the grey tag after the heading, as in the register form
+    view.publicLine = DESIGN_FILE_PUBLIC;
+    if (view.file !== null) view.file.keepLine = null;
+    return view;
+  }
+
+  function designFormPanel(d) {
+    var f = d.form;
+    var fresh = f.index === null;
+    var open = f.fields.open_to_pointers;
+    var items = [{ kind: 'inputs', setter: 'design', fields: [
+      {
+        id: 'description', label: 'description', value: f.fields.description, placeholder: null, wrap: true, limit: 120,
+      },
+      {
+        id: 'domain', kind: 'select', label: 'domain', value: f.fields.domain,
+        options: DESIGN_DOMAINS.map(function (x) { return { id: x, label: x }; }),
+      },
+    ] },
+    // the answer is two buttons, yes and no, one of them chosen (the approved sheet)
+    { kind: 'fieldlabel', text: 'open to pointers', form: true },
+    buttons(
+      { id: 'design-open-yes', label: 'yes', enabled: !f.sending, selected: open === 'yes' },
+      { id: 'design-open-no', label: 'no', enabled: !f.sending, selected: open === 'no' },
+    ),
+    text(DESIGN_OPEN_HINT, 'grey'),
+    { kind: 'inputs', setter: 'design', fields: [
+      {
+        id: 'source', label: 'source', optional: true, value: f.fields.source, placeholder: null, wrap: true, limit: 256,
+      },
+    ] }, { kind: 'attach', attach: designAttachView(f) }];
+    if (f.refusal !== null) items.push(text(f.refusal, 'error'));
+    items.push(buttons(
+      button('design-submit', fresh ? 'create design' : 'save version', designReady(f)),
+      button('design-cancel', 'cancel', !f.sending),
+    ));
+    // 17.6 B4: "NEW VERSION", and the description of the design it is a version of in a box under it
+    if (!fresh) items.unshift({ kind: 'fields', rows: [{ label: 'description', value: d.own[f.index].description }] });
+    return { id: 'designs', header: fresh ? 'NEW DESIGN' : 'NEW VERSION', items: items };
+  }
+
+  function pointerPanel(d) {
+    var row = d.kept[d.index];
+    var items = [{ kind: 'inputs', setter: 'design', fields: [
+      {
+        id: 'node', kind: 'select', label: 'your node', value: d.pointer.node, note: true,
+        options: d.nodes.map(function (n) { return { id: String(n.index), label: n.description }; }),
+      },
+      {
+        id: 'message', label: 'message', optional: true, value: d.pointer.message, placeholder: null, wrap: true,
+        limit: 120,
+      },
+    ] }];
+    if (d.error) items.push(text(d.error, 'error'));
+    items.push(buttons(button('pointer-post', 'post', d.nodes.length > 0), button('pointer-cancel', 'cancel')));
+    // 17.6: the header is POINTER and the description of the design is a box under it, as in the design view
+    items.unshift({ kind: 'fields', rows: [{ label: 'description', value: row.description }] });
+    return { id: 'designs', header: 'POINTER', items: items };
+  }
+
+  function pointerAskPanel(d) {
+    var row = d.kept[d.index];
+    var posting = d.ask === 'post';
+    var items = posting ? POINTER_PUBLIC.map(function (line) { return text(line, 'grey'); }).concat([text(POINTER_ASK)])
+      : [text(TAKE_BACK_ASK)];
+    items.push(buttons(button('pointer-yes', 'yes'), button('pointer-no', 'no')));
+    items.unshift({ kind: 'fields', rows: [{ label: 'description', value: row.description }] });
+    return { id: 'designs', header: posting ? 'POINTER' : 'DESIGN', items: items };
+  }
+
+  function designsPanel(state) {
+    var d = state.designs;
+    if (d.mode === 'form') return designFormPanel(d);
+    if (d.mode === 'point') return pointerPanel(d);
+    if (d.mode === 'ask') return pointerAskPanel(d);
+    if (d.mode === 'detail') return designDetailPanel(d);
+    return designListPanel(state);
+  }
+
+  // ---- the room, inside the check-in screen (step 17.3b.2, D217; sheet 17.3-S1, frame 3) ----
+  // The row words are the owner's (rows 10 and 11); the refusal is row 13, said by the core. Nothing of a room node is
+  // kept: ending the check-in drops all of it. A row the steward replicated says "replicated" (row 1's word).
+  function roomItems(state) {
+    var room = state.session.room;
+    if (!room || room.offered !== true) return [];
+    if (typeof room.sentence === 'string') return [text(room.sentence, 'grey')];
+    var items = [text('room of ' + room.baseName + ' · you are checked in', 'normal')];
+    room.rows.forEach(function (r) {
+      items.push({
+        kind: 'rowbuttons',
+        text: r.name,
+        sub: r.line + (r.replicated === true ? ' · replicated' : ''),
+        buttons: [
+          button('room-open-' + r.index, 'open'),
+          button('room-replicate-' + r.index, 'replicate', r.replicated !== true),
+        ],
+      });
+    });
+    return items;
+  }
+
+  function roomNodePanel(state) {
+    var inRoom = { name: null, node: state.session.room.node, room: true };
+    return nodePanel({ node: inRoom, status: state.status, notice: null });
+  }
+
+  function nodesPanel(state) {
+    if (state.session) return sessionPanel(state);
+    if (state.form) return registerPanel(state);
+    if (state.node && state.post) return signalPanel(state);
+    if (state.node) return nodePanel(state);
+    var tab = currentTab(state);
+    if (tab.id === 'library') return libraryPanel(state);
+    if (tab.id === 'places' && state.places && state.baseView) return basePanel(state);
+    if (tab.id === 'search' && state.search) return searchPanel(state);
+    if (tab.id === 'places' && state.places) return placesPanel(state);
+    if (tab.id === 'replicated' && state.replicated) return replicatedPanel(state);
+    if (tab.id === 'designs' && state.designs) return designsPanel(state);
+    var damaged = identityDamaged(state.status);
+    var rows = (state.nodes || []).filter(function (n) { return n.log === tab.log; }).map(nodeRow);
+    var items = [];
+    if (state.backupWaiting) items.push(text(state.backupWaiting, 'grey'));
+    if (state.notice) {
+      items.push(text(state.notice, 'good'));
+      // The grey hint belongs to the export success line and goes with it (it is tied to that exact line).
+      if (state.hintFor && state.hintFor === state.notice) items.push(text(RESTORE_HINT, 'grey'));
+      // The library lines of a registration belong to the exact green line they come after (D114 (d), (f)).
+      if (state.noteFor && state.noteFor === state.notice) {
+        state.noteLines.forEach(function (line) { items.push(text(line.text, line.tone)); });
+      }
+    }
+    if (damaged) items.push(text('Your identity failed its check. Do not rely on this identity.', 'error'));
+    if (state.block) {
+      items.push({ kind: 'block', heading: state.block.heading, lines: state.block.lines, dismiss: button('dismiss-block', 'dismiss') });
+    }
+    if (state.nodesGap) items.push(text(GAP_LIST, 'grey'));
+    var list = rows.length === 0
+      ? { kind: 'empty', title: EMPTY_NODES[tab.id].title, text: EMPTY_NODES[tab.id].text }
+      : { kind: 'nodes', rows: rows };
+    if (state.backupWaiting || state.pick) list.locked = true;
+    items.push(list);
+    var panel = {
+      id: 'nodes',
+      header: tab.header,
+      action: {
+        id: 'register-node', label: '+ register node', enabled: !damaged && !state.backupWaiting && !state.pick,
+      },
+      items: items,
+    };
+    // The columns belong to the panel, and only when there is a list to draw (the empty state has none).
+    if (rows.length > 0) panel.columns = LIST_COLUMNS;
+    return panel;
+  }
+
+  function tabsFor(state) {
+    var damaged = identityDamaged(state.status);
+    var hasPlaces = !!state.places && state.places.visible === true;
+    // the tab "replicated" sits next to the Library tab whenever the core answers (step 17.3b.3, owner 2026-11-29)
+    var hasReplicated = !!state.replicated;
+    // the tab "room": only while a check-in is open and the room answered (step 17.3b.2)
+    var hasRoom = !!state.session && !!state.session.room && state.session.room.offered === true;
+    var shownTabs = TABS.filter(function (t) {
+      if (t.id === 'places') return hasPlaces;
+      if (t.id === 'replicated') return hasReplicated;
+      if (t.id === 'room') return hasRoom;
+      return true;
+    });
+    var tabs = {
+      // The node view belongs to the tab of its own log (D60), whichever list tab was showing.
+      items: shownTabs.map(function (t) {
+        var activeId = hasRoom ? 'room' : (state.node ? state.node.node.log : currentTab(state).id);
+        return { id: t.id, label: t.label, active: t.id === activeId };
+      }),
+      identity: { label: 'identity ' + state.status.identity.slice(0, 8), damaged: damaged, damagedLabel: damaged ? 'log damaged' : null },
+    };
+    // A backup is waiting, or a question shows: the tab row is dimmed (frames 3, 6, 13).
+    if (state.backupWaiting || state.pick || state.libraryAsk || state.session) tabs.locked = true;
+    return tabs;
+  }
+
+  // The tab row is there only while the ready screen is: not while waiting, not on the seed screen, not on a failure.
+  // The privacy notice (step 17.4d, D224): shown first on a folder that has not read it, and again when the small
+  // "privacy" button is pressed. Only a folder with no identity or with one has it.
+  function noticeShows(state) {
+    if (!state.privacy || !state.status || state.status.ok === false) return false;
+    if (state.status.state !== 'no-identity' && state.status.state !== 'ready') return false;
+    return state.noticeOpen === true || state.privacy.accepted === false;
+  }
+
+  function noticePanel(state) {
+    var items = [];
+    if (Array.isArray(state.privacy.groups)) {
+      // 17.6: the sentences under four small headings (the sentences themselves are unchanged)
+      state.privacy.groups.forEach(function (g, i) {
+        items.push({ kind: 'micro', text: g.heading, spaced: i > 0 });
+        g.lines.forEach(function (line) { items.push(text(line)); });
+      });
+    } else {
+      items = state.privacy.lines.map(function (line) { return text(line); });
+    }
+    items.push(buttons(state.privacy.accepted === false
+      ? button('privacy-continue', 'continue') : button('privacy-back', 'back')));
+    return { id: 'privacy', header: state.privacy.title.toUpperCase(), items: items };
+  }
+
+  function showsTabs(state) {
+    if (state.seed || state.busy || state.unreachable) return false;
+    if (noticeShows(state)) return false;
+    return !!state.status && state.status.ok !== false && state.status.state === 'ready';
+  }
+
+  // The folder question (D70, the 6.4 sheet): the words of S1 to S4, S6 and S7. The folder text comes from the main process and is
+  // passed on as it is. yes and no are two plain buttons.
+  var QUESTION_HEAD = 'CHECK THIS FOLDER';
+  var QUESTION_ASK = { data: 'Use this folder for your angx data?', export: 'Save the backup in this folder?', import: 'Import the backup from this folder?' };
+  var QUESTION_NOTE = { data: 'Nothing is saved until you answer yes.', export: 'Nothing is written until you answer yes.', import: 'Nothing is imported until you answer yes.' };
+
+  function questionFor(state) {
+    if (state.libraryAsk) {
+      // The library's questions (D114): a head, the question, and two plain buttons; there is no folder line and no
+      // note.
+      var words = LIBRARY_ASK[state.libraryAsk.kind];
+      return {
+        head: words.head, ask: words.ask, folder: null, note: null,
+        yes: button('library-yes', 'yes'), no: button('library-no', 'no'),
+      };
+    }
+    if (!state.pick) return null;
+    return {
+      head: QUESTION_HEAD,
+      ask: QUESTION_ASK[state.pick.kind],
+      folder: state.pick.folder,
+      note: QUESTION_NOTE[state.pick.kind],
+      yes: button('pick-yes', 'yes'),
+      no: button('pick-no', 'no'),
+    };
+  }
+
+  // While the question shows, everything on the panel is switched off and dimmed: its buttons, its list, its action.
+  function lockPanel(panel) {
+    var locked = {};
+    Object.keys(panel).forEach(function (key) { locked[key] = panel[key]; });
+    locked.locked = true;
+    if (locked.action) locked.action = button(locked.action.id, locked.action.label, false);
+    locked.items = panel.items.map(function (item) {
+      if (item.kind === 'buttons') return buttons.apply(null, item.buttons.map(function (b) { return button(b.id, b.label, false); }));
+      return item;
+    });
+    return locked;
+  }
+
+  // D104 e: while the folder check has run for less than 300 ms its grey line is not drawn. The screen that was
+  // there stays (nothing at the first start) with its buttons switched off; the controller keeps its busy marks,
+  // so nothing can be pressed.
+  function switchedOffButton(b) { return button(b.id, b.label, false); }
+
+  function switchedOff(panel) {
+    var off = {};
+    Object.keys(panel).forEach(function (key) { off[key] = panel[key]; });
+    if (off.action) off.action = switchedOffButton(off.action);
+    off.items = panel.items.map(function (item) {
+      if (item.kind === 'buttons') return buttons.apply(null, item.buttons.map(switchedOffButton));
+      return item;
+    });
+    return off;
+  }
+
+  function quietView(state) {
+    var shadow = {};
+    Object.keys(state).forEach(function (key) { shadow[key] = state[key]; });
+    shadow.quiet = false;
+    shadow.busy = null;
+    shadow.backupWaiting = null;
+    var view = viewFor(shadow);
+    if (!shadow.status && !shadow.unreachable && !shadow.seed) view.panel = { id: 'busy', header: null, items: [] };
+    view.panel = switchedOff(view.panel);
+    if (view.bar) {
+      view.bar.button = switchedOffButton(view.bar.button);
+      if (view.bar.defaultButton) view.bar.defaultButton = switchedOffButton(view.bar.defaultButton);
+    }
+    if (view.tabs) view.tabs.locked = true;
+    if (view.backup) {
+      view.backup = { export: switchedOffButton(view.backup.export), import: switchedOffButton(view.backup.import) };
+    }
+    return view;
+  }
+
+  // ---- the screens of a base (step 17.4.4, D219, the sheet 17.4-S1 frames B1 to E2) ----
+  var BASE_TABS = ['room', 'online', 'limits', 'hall', 'retire'];
+  var ROOM_SEES = 'This device sees every node that checks in. It keeps no record, but a changed program could.';
+  var NO_ADDRESS = 'No private address was found on this device. Turn on the Wi-Fi hotspot first.';
+  var BASE_STAYS_OFF = 'This base stays off the internet. Its partners will not get its updates until it goes online.';
+  var BASE_ONLINE_NOTE = "The base is replicating its partners' logs and serving its own.";
+  var BASE_SIZES = 'Sizes are approximate. Keep space free on the card for the system itself.';
+  var BASE_RETIRE_LINES = [
+    'Retiring this base is permanent.',
+    'Nothing new enters its hall and no new line is made with it.',
+    'Its lines stay, marked retired.',
+  ];
+  var BASE_RETIRED = 'This base is retired.';
+
+  function isBaseMode(state) {
+    return !!state.status && state.status.ok !== false && state.status.state === 'base' && !state.seed && !state.setup;
+  }
+
+  function baseText(lines, tone) {
+    return (lines || []).map(function (l) { return text(l, tone); });
+  }
+
+  function baseRoomItems(state) {
+    var b = state.base;
+    var items = [text(ROOM_SEES, 'grey')];
+    if (b.room.open) {
+      // 17.6 B5 (B5.2, B5.3): the code and the address are a box of facts
+      items.push({ kind: 'fields', rows: [
+        {
+          label: 'code', digits: b.room.code.slice(0, 3) + ' ' + b.room.code.slice(3),
+          value: b.room.code.slice(0, 3) + ' ' + b.room.code.slice(3) + ', changes in ' + b.room.timeLeft + ' s',
+        },
+        { label: 'address', value: b.room.host + ':' + b.room.port },
+      ] });
+      items.push(text('The room is open.'));
+      items.push(buttons(button('room-close', 'close the room')));
+    } else if (b.noAddress) {
+      items.push(text(NO_ADDRESS, 'error'));
+      items.push(buttons(button('room-open', 'open the room', false)));
+    } else {
+      var picked = state.baseFields.host;
+      var chosen = picked && b.addresses.indexOf(picked) !== -1 ? picked : b.addresses[0];
+      items.push({ kind: 'inputs', setter: 'base', fields: [{
+        id: 'host', kind: 'select', label: 'address', value: chosen, placeholder: null,
+        options: b.addresses.map(function (a) { return { id: a, label: a }; }),
+      }] });
+      items.push(text('The room is closed.', 'grey'));
+      items.push(buttons(button('room-open', 'open the room')));
+    }
+    // 17.6 (B2.7): a notice that arrives more than once shows once
+    var notices = (b.notices || []).filter(function (n, i, all) { return all.indexOf(n) === i; });
+    return items.concat(baseText(notices, 'grey'));
+  }
+
+  function baseOnlineItems(state) {
+    var b = state.base;
+    var entries = state.baseFields.entries !== undefined ? state.baseFields.entries : b.online.entries.join('\n');
+    var items = [];
+    if (b.firstOnline) items = items.concat(baseText(b.warnings, 'grey'));
+    items.push(text(b.online.running ? BASE_ONLINE_NOTE : BASE_STAYS_OFF, 'grey'));
+    items.push(b.online.running
+      ? buttons(button('online-stop', 'go offline'))
+      : buttons(button('online-go', 'go online', b.room.open)));
+    items.push({
+      kind: 'switch', id: 'online-switch', on: b.online.saved === true,
+      label: 'go online by itself every time it starts',
+    });
+    if (state.baseNote) items.push(text(state.baseNote, 'grey'));
+    items.push({ kind: 'inputs', setter: 'base', fields: [{
+      id: 'entries', kind: 'area', rows: 3, label: 'network entry points, host:port, one on each line',
+      value: entries, placeholder: null,
+    }] });
+    return items;
+  }
+
+  function baseLimitsItems(state) {
+    var mb = state.baseFields.mb !== undefined ? state.baseFields.mb : String(state.base.limits.mb);
+    var copies = state.baseFields.copies !== undefined ? state.baseFields.copies : String(state.base.limits.copies);
+    var items = [
+      { kind: 'sentence', id: 'mb', before: 'The room takes up to ', value: mb, after: ' MB of copies.' },
+      {
+        kind: 'sentence', id: 'copies', before: 'The room takes up to ', value: copies,
+        after: copies === '1' ? ' copy.' : ' copies.',
+      },
+      text(BASE_SIZES, 'grey'),
+      buttons(button('limits-set', 'set limits')),
+    ];
+    if (state.baseLimitsNote) items.push(text(state.baseLimitsNote, 'grey'));
+    return items;
+  }
+
+  // 17.6 (last small round): a hall row is "<description>, <8 character id>, <status>"; it is cut from the right, so a
+  // comma inside the description stays in it. A row of no known shape stays whole, in the description cell.
+  var HALL_STATUSES = ['in the hall', "waits for its steward's signature"];
+  function hallCells(row) {
+    var status = HALL_STATUSES.filter(function (s) { return row.slice(-(s.length + 2)) === ', ' + s; })[0];
+    if (status === undefined) return ['', row, ''];
+    var rest = row.slice(0, row.length - status.length - 2);
+    var m = /^(?:(.*), )?([0-9a-f]{8})$/.exec(rest);
+    if (m === null) return ['', row, ''];
+    return [m[2], m[1] === undefined ? '' : m[1], status];
+  }
+
+  function baseHallItems(state) {
+    var h = state.baseHall;
+    var items = [];
+    if (h && h.rows.length === 0) {
+      // 17.6 B5: "BASE HALL", as on the full hall
+      items.push({ kind: 'micro', text: BASE_HALL_HEADING, spaced: false });
+      items.push(text(h.empty));
+    } else if (h) {
+      // 17.6 B5 (B5.4, B5.5): a table of node and status; the two endings are the command line's own
+      items.push({
+        kind: 'table', heading: BASE_HALL_HEADING, columns: ['node', 'description', 'status'],
+        rows: h.rows.map(function (r) { return { cells: hallCells(r), button: null }; }),
+      });
+    }
+    items.push(buttons(button('hall-check', 'check the hall')));
+    return items.concat(baseText(state.baseCheck, 'grey'));
+  }
+
+  function baseRetireItems(state) {
+    if (state.retireResult) return baseText(state.retireResult, 'grey');
+    if (state.retireAsk) {
+      return baseText(state.retireAsk.lines, 'grey').concat([
+        text(state.retireAsk.question), buttons(button('retire-yes', 'yes'), button('retire-no', 'no')),
+      ]);
+    }
+    return baseText(BASE_RETIRE_LINES, 'grey').concat([
+      { kind: 'inputs', setter: 'base', fields: [{
+        id: 'successor', label: 'successor (a Base ID)', optional: true,
+        value: state.baseFields.successor || '', placeholder: null,
+      }] },
+      buttons(button('retire-ask', 'retire this base')),
+    ]);
+  }
+
+  function baseModeView(state) {
+    var b = state.base;
+    var tabs = {
+      items: BASE_TABS.map(function (id) { return { id: id, label: id, active: id === state.baseTab }; }),
+      identity: { label: b && b.name ? b.name : '', damaged: false, damagedLabel: null },
+    };
+    var items = [];
+    if (b) {
+      if (b.retired) items = [text(BASE_RETIRED, 'grey')];
+      else if (state.baseTab === 'room') items = baseRoomItems(state);
+      else if (state.baseTab === 'online') items = baseOnlineItems(state);
+      else if (state.baseTab === 'limits') items = baseLimitsItems(state);
+      else if (state.baseTab === 'hall') items = baseHallItems(state);
+      else items = baseRetireItems(state);
+    }
+    return {
+      bar: null,
+      tabs: tabs,
+      panel: { id: 'base-' + state.baseTab, header: null, items: items },
+      error: state.error === undefined ? null : state.error,
+      question: null,
+    };
+  }
+
+  function viewFor(state) {
+    if (state.quiet) return quietView(state);
+    if (!state.busy && !state.unreachable && isBaseMode(state)) return baseModeView(state);
+    var panel;
+    if (state.seed) panel = state.seedStep === 'check' ? seedCheckPanel(state) : seedPanel(state.seed);
+    else if (state.busy) panel = { id: 'busy', header: null, items: [text(state.busy, 'grey')] };
+    else if (state.unreachable) {
+      panel = {
+        id: 'unreachable',
+        header: 'CANNOT REACH THE CORE',
+        items: [text(state.unreachable, 'error'), buttons(CHECK_AGAIN, CHOOSE)],
+      };
+    } else if (noticeShows(state)) panel = noticePanel(state);
+    else panel = panelFor(state);
+    var view = {
+      bar: barFor(state),
+      tabs: showsTabs(state) ? tabsFor(state) : null,
+      panel: state.pick || state.libraryAsk ? lockPanel(panel) : panel,
+      error: state.error === undefined ? null : state.error,
+      question: questionFor(state),
+    };
+    // The backup buttons belong to the tab row, so only a screen with a tab row has them.
+    if (view.tabs !== null) view.backup = backupFor(state);
+    return view;
+  }
+
+  // ---- checking what the core answers ----
+
+  function validFolder(r) {
+    return !!r && r.ok === true && isTextOrNull(r.folder) && (r.folder === null || r.folder.length > 0)
+      && isTextOrNull(r.shown) && (r.shown === null) === (r.folder === null)
+      && typeof r.isDefault === 'boolean' && isText(r.settingsFile) && isTextOrNull(r.problem);
+  }
+
+  function validUseDefault(r) {
+    if (!r || typeof r.ok !== 'boolean') return false;
+    if (r.ok === false) return isText(r.error);
+    return isText(r.folder) && r.folder.length > 0;
+  }
+
+  // The notice as the core gives it (step 17.4d): whether it was read, its title, its sentences, and the network part
+  function validPrivacyView(r) {
+    return !!r && r.ok === true && typeof r.accepted === 'boolean' && isText(r.title)
+      && Array.isArray(r.lines) && r.lines.length > 0 && r.lines.every(isText)
+      && Array.isArray(r.baseLines) && r.baseLines.length > 0 && r.baseLines.every(isText)
+      && (r.groups === undefined || (Array.isArray(r.groups) && r.groups.every(function (g) {
+        return !!g && isText(g.heading) && Array.isArray(g.lines) && g.lines.every(isText);
+      })));
+  }
+
+  // The sync line as the core gives it (step 17.4e): the state, the sentence to show (none when off) and the buttons
+  var SYNC_STATES = ['off', 'running', 'paused', 'session', 'failed', 'held'];
+  function validSync(r) {
+    return !!r && r.ok === true && SYNC_STATES.indexOf(r.state) !== -1
+      && (r.text === null || isText(r.text)) && typeof r.canPause === 'boolean' && typeof r.canResume === 'boolean';
+  }
+
+  function validSyncAct(r) {
+    if (!r || typeof r.ok !== 'boolean') return false;
+    return r.ok === false ? isText(r.error) : validSync(r);
+  }
+
+  function validPrivacyAccept(r) {
+    if (!r || typeof r.ok !== 'boolean') return false;
+    return r.ok === false ? isText(r.error) : r.accepted === true;
+  }
+
+  function validStatus(r) {
+    if (!r || typeof r.ok !== 'boolean') return false;
+    if (r.ok === false) return isText(r.error);
+    switch (r.state) {
+      case 'settings-damaged': return true;
+      case 'folder-missing': return isText(r.folder);
+      case 'no-identity': return true;
+      case 'base': return true;
+      case 'incomplete': return isText(r.identity) && HEX64.test(r.identity) && isText(r.message);
+      case 'ready':
+        return isText(r.identity) && HEX64.test(r.identity)
+          && (r.clientType === null || r.clientType === 'space' || r.clientType === 'mobile')
+          && Number.isInteger(r.nodeCount) && r.nodeCount >= 0
+          && (r.logCheck === 'PASS' || r.logCheck === 'FAILED');
+      default: return false;
+    }
+  }
+
+  function validNode(n) {
+    return !!n && typeof n === 'object' && (n.log === 'operational' || n.log === 'commons') && isText(n.name)
+      && isText(n.shortId) && /^[0-9a-f]{8}$/.test(n.shortId) && isTextOrNull(n.nodeType) && isTextOrNull(n.description)
+      && isTextOrNull(n.location) && Number.isInteger(n.signalCount) && n.signalCount >= 0 && typeof n.retired === 'boolean'
+      && (n.logCheck === 'PASS' || n.logCheck === 'FAILED');
+  }
+
+  function validNodes(r) {
+    if (!r || typeof r.ok !== 'boolean') return false;
+    if (r.ok === false) return isText(r.error);
+    if (r.gap !== undefined && r.gap !== true) return false;
+    return Array.isArray(r.nodes) && r.nodes.every(validNode);
+  }
+
+  // The answer to showNode (D59). Anything that does not have exactly this shape is treated as a failure.
+  function validRegistration(r) {
+    return !!r && typeof r === 'object' && ['nodeType', 'description', 'curation', 'ts'].every(function (k) { return isText(r[k]); })
+      && (r.location === undefined || isText(r.location))
+      && (r.contact === undefined || isText(r.contact)) && (r.builtFrom === undefined || isText(r.builtFrom));
+  }
+
+  function validSignal(s) {
+    return !!s && typeof s === 'object' && Number.isInteger(s.seq) && s.seq >= 0 && isText(s.ts) && isText(s.type) && isText(s.message)
+      && typeof s.afterRetirement === 'boolean'
+      && (s.successorShortId === undefined || (isText(s.successorShortId) && /^[0-9a-f]{8}$/.test(s.successorShortId)));
+  }
+
+  function validShown(r) {
+    if (!r || typeof r.ok !== 'boolean') return false;
+    if (r.ok === false) return isText(r.error);
+    var n = r.node;
+    return !!n && typeof n === 'object' && (n.log === 'operational' || n.log === 'commons')
+      && isText(n.shortId) && /^[0-9a-f]{8}$/.test(n.shortId) && (n.logCheck === 'PASS' || n.logCheck === 'FAILED')
+      && typeof n.retired === 'boolean' && (n.inLibrary === undefined || typeof n.inLibrary === 'boolean')
+      && (n.witnessWords === undefined || (Array.isArray(n.witnessWords) && n.witnessWords.every(validWitnessWord)))
+      && (n.patterns === undefined || validPatterns(n.patterns))
+      && validRegistration(n.registration) && Array.isArray(n.signals) && n.signals.every(validSignal);
+  }
+
+  // A witness word of the node view (step 17.2): names and text only. A proof is a kind and a base's name.
+  function validWitnessWord(w) {
+    if (!w || typeof w !== 'object') return false;
+    var proofOk = w.proof === null
+      || (!!w.proof && typeof w.proof === 'object' && isText(w.proof.baseName)
+        && (w.proof.kind === 'receipt' || w.proof.kind === 'stamp'));
+    return (w.word === 'real' || w.word === 'not-real') && isText(w.from) && isText(w.ts) && isText(w.message)
+      && typeof w.replaced === 'boolean' && (w.signal === undefined || Number.isInteger(w.signal)) && proofOk;
+  }
+
+  // The answer to "copy node id": only whether it was copied; the id itself never comes to the window.
+  function validCopied(r) {
+    if (!r || typeof r.ok !== 'boolean') return false;
+    return r.ok === false ? isText(r.error) : typeof r.copied === 'boolean';
+  }
+
+  // The state of a check-in, witness or forget session (step 17.2): lines, the one question, the end.
+  function validQuestion(q) {
+    function rowOk(r) { return !!r && Number.isInteger(r.n) && r.n > 0 && isText(r.text); }
+    var kinds = ['yesno', 'see', 'number', 'enter', 'seepick', 'seepickmore'];
+    return !!q && typeof q === 'object' && kinds.indexOf(q.kind) !== -1 && isText(q.text)
+      && Array.isArray(q.rows) && q.rows.every(rowOk);
+  }
+
+  function validSession(r) {
+    if (!r || typeof r.ok !== 'boolean') return false;
+    if (r.ok === false) return isText(r.error);
+    return typeof r.running === 'boolean' && Array.isArray(r.lines) && r.lines.every(isText)
+      && (r.question === null || validQuestion(r.question))
+      && (r.done === null || (!!r.done && Number.isInteger(r.done.code)));
+  }
+
+  // The places and slips (finding 5): names and dates only.
+  function validPlaces(r) {
+    if (!r || typeof r.ok !== 'boolean') return false;
+    if (r.ok === false) return isText(r.error);
+    return typeof r.visible === 'boolean'
+      && Array.isArray(r.copies) && r.copies.every(function (c) { return !!c && isText(c.baseName) && isText(c.date); })
+      && Array.isArray(r.slips) && r.slips.every(function (s) { return !!s && isText(s.ts) && isText(s.nodeName); });
+  }
+
+  // The bases of the places tab, the base view, the query screen and the line files (step 17.3b.4 and 17.3b.5, D218):
+  // numbers, names and the command line's own lines. A Base ID or a path never comes through.
+  function validBases(r) {
+    if (!r || typeof r.ok !== 'boolean') return false;
+    if (r.ok === false) return isText(r.error);
+    return Array.isArray(r.bases) && r.bases.every(function (b) {
+      return !!b && Number.isInteger(b.index) && b.index >= 0 && isText(b.name);
+    });
+  }
+
+  function validLinesReply(r) {
+    if (!r || typeof r.ok !== 'boolean') return false;
+    if (r.ok === false) return isText(r.error);
+    return Array.isArray(r.lines) && r.lines.every(isText) && (r.name === undefined || isText(r.name));
+  }
+
+  // The search tab (step 17.5b): row numbers and lines; a node id never comes through.
+  function validSearchRun(r) {
+    if (!r || typeof r.ok !== 'boolean') return false;
+    if (r.ok === false) return isText(r.error);
+    return typeof r.places === 'boolean' && Array.isArray(r.bases) && r.bases.every(isText)
+      && Array.isArray(r.rows) && r.rows.every(function (row) {
+        return !!row && Number.isInteger(row.index) && row.index >= 0 && Array.isArray(row.lines)
+          && row.lines.length > 0 && row.lines.every(isText);
+      });
+  }
+
+  function validSearchOpen(r) {
+    if (!r || typeof r.ok !== 'boolean') return false;
+    if (r.ok === false) return isText(r.error);
+    return isText(r.name) && Array.isArray(r.lines) && r.lines.every(isText) && typeof r.replicable === 'boolean';
+  }
+
+  function validLineFile(r) {
+    if (!r || typeof r.ok !== 'boolean') return false;
+    if (r.ok === false) return isText(r.error);
+    return (r.canceled === undefined || typeof r.canceled === 'boolean') && (r.name === undefined || isText(r.name))
+      && (r.folder === undefined || isText(r.folder)) && (r.pending === undefined || typeof r.pending === 'boolean');
+  }
+
+  // The tab "replicated" and the room (step 17.3b.2 and 17.3b.3): numbers, names and the approved words
+  // only. A key or a
+  // node id never comes through (a short key of eight characters is the one thing a row with no copy yet shows).
+  function validReplicatedView(r) {
+    if (!r || typeof r.ok !== 'boolean') return false;
+    if (r.ok === false) return isText(r.error);
+    return typeof r.visible === 'boolean' && Array.isArray(r.rows) && r.rows.every(function (row) {
+      return !!row && Number.isInteger(row.index) && row.index >= 0 && isText(row.shortKey) && isTextOrNull(row.name)
+        && isTextOrNull(row.line) && typeof row.held === 'boolean' && typeof row.inLibrary === 'boolean';
+    });
+  }
+
+  function validAnswer(r) {
+    if (!r || typeof r.ok !== 'boolean') return false;
+    return r.ok === true || isText(r.error);
+  }
+
+  function validRoom(r) {
+    if (!r || typeof r.ok !== 'boolean') return false;
+    if (r.ok === false) return isText(r.error);
+    if (r.offered !== true) return r.offered === false;
+    if (r.sentence !== undefined && !isText(r.sentence)) return false;
+    if (r.rows !== undefined) {
+      if (!Array.isArray(r.rows) || !r.rows.every(function (row) {
+        return !!row && Number.isInteger(row.index) && row.index >= 0 && isText(row.name) && isText(row.line);
+      })) return false;
+    }
+    return r.baseName === undefined || isText(r.baseName);
+  }
+
+  // What the core says about the library (D114): short ids and text only. A key or a log name never comes through.
+  function validLibraryRow(n) {
+    return !!n && typeof n === 'object' && isText(n.shortId) && /^[0-9a-f]{8}$/.test(n.shortId)
+      && isTextOrNull(n.nodeType) && isTextOrNull(n.description) && isTextOrNull(n.location)
+      && Number.isInteger(n.signalCount) && n.signalCount >= 0;
+  }
+
+  function validLibraryCopy(r) {
+    return !!r && typeof r === 'object' && isText(r.shortKey) && /^[0-9a-f]{8}$/.test(r.shortKey)
+      && isTextOrNull(r.description);
+  }
+
+  // The library key is the one key that may come with the view: 64 lowercase hex characters, and only while the
+  // library is on (D114 (c)).
+  function validLibraryKey(v) {
+    if (!('key' in v)) return true;
+    return v.on === true && typeof v.key === 'string' && /^[0-9a-f]{64}$/.test(v.key);
+  }
+
+  function validLibraryView(r) {
+    if (!r || typeof r.ok !== 'boolean') return false;
+    if (r.ok === false) return isText(r.error);
+    var v = r.view;
+    return !!v && typeof v === 'object' && validLibraryKey(v)
+      && (v.problem === null || v.problem === 'damaged') && typeof v.on === 'boolean'
+      && Array.isArray(v.nodes) && v.nodes.every(validLibraryRow)
+      && Array.isArray(v.replicated) && v.replicated.every(validLibraryCopy);
+  }
+
+  function validLibrarySetOn(r) {
+    if (!r || typeof r.ok !== 'boolean') return false;
+    return r.ok === false ? isText(r.error) : typeof r.on === 'boolean';
+  }
+
+  function validLibrarySetNode(r) {
+    if (!r || typeof r.ok !== 'boolean') return false;
+    return r.ok === false ? isText(r.error) : typeof r.inLibrary === 'boolean' && typeof r.libraryOn === 'boolean';
+  }
+
+  function validCheck(r) {
+    if (!r || typeof r.ok !== 'boolean') return false;
+    return r.ok === true || isText(r.message);
+  }
+
+  // One successor choice (D61 item 3): the node's log name (held by the controller, never drawn), its short id, its log and
+  // its description.
+  function validChoice(c) {
+    return !!c && typeof c === 'object' && isText(c.name) && /^(op|cm)\/(0|[1-9][0-9]*)$/.test(c.name)
+      && isText(c.shortId) && /^[0-9a-f]{8}$/.test(c.shortId) && (c.log === 'operational' || c.log === 'commons') && isText(c.description);
+  }
+
+  function validChoices(r) {
+    if (!r || typeof r.ok !== 'boolean') return false;
+    if (r.ok === false) return isText(r.error);
+    return Array.isArray(r.choices) && r.choices.every(validChoice);
+  }
+
+  function validPosted(r) {
+    if (!r || typeof r.ok !== 'boolean') return false;
+    if (r.ok === false) return isText(r.error);
+    return isText(r.shortId) && /^[0-9a-f]{8}$/.test(r.shortId);
+  }
+
+  // What chooseAttachment may answer: a refusal sentence, "cancelled", or a held file's name and sentences.
+  function validChosen(r) {
+    if (!r || typeof r.ok !== 'boolean') return false;
+    if (r.ok === false) return isText(r.error);
+    if (r.canceled === true) return true;
+    return r.held === true && isText(r.name) && Array.isArray(r.notes) && r.notes.every(isText)
+      && typeof r.hidden === 'boolean' && isTextOrNull(r.question);
+  }
+
+  function validRegistered(r) {
+    if (!r || typeof r.ok !== 'boolean') return false;
+    if (r.ok === false) return isText(r.error);
+    // The library answer of a registration is there only when the form sent one (D114 (d)).
+    var libraryOk = r.library === undefined
+      || ((r.library === 'added' || r.library === 'kept-off' || r.library === 'not-added')
+        && typeof r.libraryOn === 'boolean');
+    return isText(r.name) && isText(r.shortId) && /^[0-9a-f]{8}$/.test(r.shortId) && libraryOk;
+  }
+
+  function validChoose(r) {
+    if (!r || typeof r.ok !== 'boolean') return false;
+    if (r.ok === false) return isText(r.error);
+    if (r.canceled === true) return true;
+    return r.canceled === false && isText(r.folder) && r.folder.length > 0;
+  }
+
+  // What a pick function answers at the pick itself (D70): a cancel, a plain refusal, or "pending" with the folder text the question
+  // shows. The old direct results (a saved folder, a finished export or import) no longer come from the pick; they come from the
+  // answer to the question, so they are not accepted here.
+  function isPending(r) { return r.ok === true && r.pending === true && isText(r.folder) && r.folder.length > 0; }
+
+  function validPickStep(r) {
+    if (!r || typeof r !== 'object' || Array.isArray(r) || typeof r.ok !== 'boolean') return false;
+    if (r.ok === false) return isText(r.error) && r.stopped === undefined && r.incomplete === undefined;
+    return r.canceled === true || isPending(r);
+  }
+
+  function isCount(v) { return typeof v === 'number' && Number.isInteger(v) && v >= 0; }
+
+  function validNotSaved(n) {
+    return !!n && typeof n === 'object' && isText(n.file) && isTextOrNull(n.node) && (n.reason === 'failed its check' || n.reason === 'could not be read');
+  }
+
+  // The answer to exportBackup (D67). Anything that does not have exactly one of these shapes counts as a lost reply.
+  function validExport(r) {
+    if (!r || typeof r !== 'object' || Array.isArray(r) || typeof r.ok !== 'boolean') return false;
+    if (r.ok === false) return isText(r.error) && (r.incomplete === undefined || r.incomplete === true);
+    if (r.canceled === true) return true;
+    if (r.canceled !== false || !isCount(r.saved)) return false;
+    if (r.gap !== undefined && (r.gap !== true || r.notSaved === undefined)) return false;
+    if (r.notSaved === undefined) return r.total === undefined;
+    return Array.isArray(r.notSaved) && r.notSaved.every(validNotSaved) && isCount(r.total) && r.total >= r.saved;
+  }
+
+  // The answer to importBackup (D67).
+  function validImport(r) {
+    if (!r || typeof r !== 'object' || Array.isArray(r) || typeof r.ok !== 'boolean') return false;
+    if (r.ok === false) {
+      if (r.stopped === true) return isCount(r.updated) && isCount(r.upToDate) && isText(r.file) && isText(r.reason) && isCount(r.notTried);
+      return isText(r.error) && r.stopped === undefined;
+    }
+    if (r.canceled === true) return true;
+    return r.canceled === false && isCount(r.updated) && isCount(r.upToDate);
+  }
+
+  function validInit(r) {
+    if (!r || typeof r.ok !== 'boolean') return false;
+    if (r.ok === false) return isText(r.error);
+    return isText(r.seed) && HEX64.test(r.seed) && isText(r.identity) && HEX64.test(r.identity)
+      && (r.clientType === null || r.clientType === 'space' || r.clientType === 'mobile');
+  }
+
+  // Returns the reply if it has the expected shape; otherwise throws, without echoing anything from the reply.
+  function expect(name, reply, isValid) {
+    if (!isValid(reply)) throw new Error('unexpected reply from ' + name);
+    return reply;
+  }
+
+  // The failure text for the window: details with any 64-character key hidden.
+  function unreachableText(e) {
+    var raw = e instanceof Error ? e.message : String(e);
+    var details = raw.replace(/[0-9a-f]{64}/gi, '[hidden]').trim();
+    return 'the client could not reach its core: ' + (details === '' ? 'no details' : details);
+  }
+
+  // ---- the controller ----
+
+  // `angx` is the bridge (window.angx); `onChange(view)` is called whenever the screen should be redrawn.
+  // The seed is held in state.seed only while the seed screen is showing.
+  // `timers` can be replaced, so that tests control the clock; the page uses the real one (D104 e).
+  var SHOW_AFTER = 300;
+  var SHOW_FOR = 500;
+  function realTimers() {
+    return {
+      now: function () { return Date.now(); },
+      setTimeout: function (fn, ms) { return setTimeout(fn, ms); },
+      clearTimeout: function (id) { clearTimeout(id); },
+    };
+  }
+
+  // `copyText(text)` copies the text for the steward and says whether it worked (supplied by the page; D114 (c)).
+  function createController(angx, onChange, timers, copyText) {
+    timers = timers || realTimers();
+    // The folder check in progress: its timer, and when its line was first drawn. One check at a time, so a yes
+    // that ends in a new read of the folder is one wait, not two.
+    var check = null;
+    var state = {
+      busy: null, folder: null, status: null, nodes: [], nodesGap: false, tab: 'operational', choice: null, seed: null, error: null, unreachable: null,
+      // The seed check (step 13.4): `seedStep` is 'check' while the retype shows; `seedTyped` is what was typed
+      // (never drawn); `seedWrong` shows the red line after a wrong try.
+      seedStep: null, seedTyped: [], seedWrong: false, seedWrongGroups: [], seedMessage: null,
+      // A base (step 17.4.4): `setup` is { kind: 'init' | 'restore', step, baseId? } while the set-up or the restore
+      // shows; `base` is what the base module last said of the open base; `baseTab` is the tab; `baseFields` holds
+      // what is typed on the base screens; the rest are the lines of the last hall check, limits change and retire.
+      setup: null, base: null, baseTab: 'room', baseFields: {}, baseNote: null, baseLimitsNote: null, baseHall: null,
+      baseCheck: null, retireAsk: null, retireResult: null,
+      form: null, post: null, notice: null,
+      // The privacy notice (step 17.4d, D224): `privacy` is what the core said ({ accepted, title, lines, baseLines }),
+      // or null when the window has no such bridge function or the folder is not one the notice is for; `noticeOpen`
+      // is true while the notice was reopened by the small "privacy" button.
+      privacy: null, noticeOpen: false,
+      // The sync line of the bar (step 17.4e): what the core said ({ state, text, canPause, canResume }), or null
+      sync: null,
+      // The library (step 9.9, D114): `library` is what the Library tab shows, read when the tab is chosen.
+      // `libraryAsk` is { kind: 'on' | 'off' | 'add' | 'remove', name? } while a question shows (the node's log name
+      // stays here, never in the view), and `libraryWorking` is true while an answer is on its way. `noteLines` are
+      // the library lines that come after the green line `noteFor` after a registration.
+      library: null, libraryAsk: null, libraryWorking: false, noteLines: [], noteFor: null,
+      // A backup action (D66, D67): `backupWaiting` is the grey waiting line while an export or import is on its way (or the list is
+      // being read again), `block` is the red block of its result, and `hintFor` is the green line the grey hint belongs to.
+      backupWaiting: null, block: null, hintFor: null,
+      // The folder question (D70): `pick` is { kind: 'data' | 'export' | 'import', folder } while it shows, and nothing else works then.
+      pick: null,
+      // The node view (D60): `node` is { name, node } while it shows. The log name lives only here, never in the view (D50).
+      // `opening` is true while a showNode answer is on its way; `openSeq` tells an old answer from the current one;
+      // `openError` marks an error line that came from a failed open, so only that one is cleared by a tab change.
+      node: null, opening: false, openSeq: 0, openError: false,
+      // Check in, witness and forget (step 17.2): `session` is { kind, stage, name, fields, st } while one shows;
+      // `stage` is 'form', 'running' or 'done'. The node's log name stays here, never in the view (D50). `places`
+      // is what the places tab shows, read with the lists; the tab is there only when `places.visible` is true.
+      session: null, places: null,
+      // The tab "replicated" (step 17.3b.3): what it shows (read with the lists), whether a press of "replicate" on the
+      // Library tab has opened it, the node id being typed, and whether a refresh is on its way. The room
+      // (step 17.3b.2)
+      // is `session.room`, read while a check-in waits and dropped with the check-in.
+      replicated: null, replicateId: '', refreshing: false,
+      // The bases of the places tab, the base view that is open (`baseView` is { index, name, lines }) and the places
+      // refresh (step 17.3b.4, D218). The search tab (step 17.5b): `search` is { fields, result, node, busy },
+      // made when the tab is first chosen; `result` is { rows, bases, places }; `node` is
+      // { index, name, lines, replicable, note }.
+      bases: [], baseView: null, search: null,
+    };
+    var poll = null; // the timer that asks for the state of a running session
+
+    function emit() { onChange(viewFor(state)); }
+
+    // The folder check's grey line is drawn only when the check takes longer than 300 ms, and then for at least
+    // 500 ms (D104 e).
+    function beginCheck() {
+      if (check) return;
+      var mine = { timer: null, shownAt: null };
+      check = mine;
+      state.quiet = true;
+      mine.timer = timers.setTimeout(function () {
+        mine.timer = null;
+        mine.shownAt = timers.now();
+        state.quiet = false;
+        emit();
+      }, SHOW_AFTER);
+    }
+
+    async function endCheck() {
+      if (!check) return;
+      var mine = check;
+      if (mine.timer !== null) {
+        timers.clearTimeout(mine.timer);
+      } else {
+        var left = mine.shownAt + SHOW_FOR - timers.now();
+        if (left > 0) await new Promise(function (resolve) { timers.setTimeout(resolve, left); });
+      }
+      check = null;
+      state.quiet = false;
+    }
+    function idle() {
+      return !state.busy && !state.seed && !state.opening && !state.backupWaiting && !state.pick
+        && !state.libraryAsk && !state.libraryWorking && !state.session;
+    }
+
+    async function load() {
+      state.busy = CHECKING;
+      beginCheck();
+      state.pick = null;
+      state.backupWaiting = null;
+      state.block = null;
+      state.hintFor = null;
+      state.error = null;
+      state.form = null;
+      state.post = null;
+      state.notice = null;
+      state.node = null;
+      state.opening = false;
+      state.openSeq += 1;
+      state.openError = false;
+      // The library is read again when its tab is chosen; a new folder check forgets it and leaves the tab.
+      state.library = null;
+      state.libraryAsk = null;
+      state.libraryWorking = false;
+      if (state.tab === 'library' || state.tab === 'places') state.tab = 'operational';
+      stopPoll();
+      state.session = null;
+      state.places = null;
+      state.bases = [];
+      state.baseView = null;
+      state.search = null;
+      state.setup = null;
+      state.base = null;
+      state.baseTab = 'room';
+      state.baseFields = {};
+      state.baseNote = null;
+      state.baseLimitsNote = null;
+      state.baseHall = null;
+      state.baseCheck = null;
+      state.retireAsk = null;
+      state.retireResult = null;
+      emit();
+      try {
+        var folder = expect('getFolder', await angx.getFolder(), validFolder);
+        state.folder = {
+          folder: folder.folder, shown: folder.shown, isDefault: folder.isDefault, settingsFile: folder.settingsFile, problem: folder.problem,
+        };
+        state.status = expect('status', await angx.status(), validStatus);
+        // The notice is for a folder with no identity yet or with one; a base folder, a damaged setting and the like
+        // have none. A window whose bridge has no `privacy` function shows none.
+        state.privacy = null;
+        state.noticeOpen = false;
+        state.sync = null;
+        if (typeof angx.privacy === 'function' && state.status.ok !== false
+          && (state.status.state === 'no-identity' || state.status.state === 'ready')) {
+          var told = await angx.privacy('view');
+          // a refusal (the measuring window's stand-in has one) means there is no notice for this window
+          var refused = told && told.ok === false && isText(told.error);
+          state.privacy = refused ? null : expect('privacy', told, validPrivacyView);
+        }
+        state.nodes = [];
+        state.nodesGap = false;
+        if (state.status.ok !== false && state.status.state === 'ready') {
+          var listed = expect('listNodes', await angx.listNodes(), validNodes);
+          if (!listed.ok) throw new Error(listed.error);
+          state.nodes = listed.nodes;
+          state.nodesGap = listed.gap === true;
+          await readSync(); // the core starts sync here when it should run (step 17.4e)
+          await readPlaces();
+          await readReplicatedView();
+        }
+        // A folder that holds a base: the room opens with it (step 17.4.4)
+        if (state.status.ok !== false && state.status.state === 'base') await openBaseMode();
+        state.unreachable = null;
+      } catch (e) {
+        state.unreachable = unreachableText(e);
+      }
+      await endCheck();
+      state.busy = null;
+      emit();
+    }
+
+    // The data folder (D37, D70): the dialog's answer is shown as a question, and saved only after yes (pickYes).
+    async function chooseFolder() {
+      if (!idle() || state.form || state.post) return;
+      var reply;
+      try {
+        reply = expect('chooseFolder', await angx.chooseFolder(), validPickStep);
+      } catch (e) {
+        state.unreachable = unreachableText(e);
+        emit();
+        return;
+      }
+      if (reply.ok && reply.canceled) return;
+      if (!reply.ok) {
+        state.error = reply.error;
+        emit();
+        return;
+      }
+      state.pick = { kind: 'data', folder: reply.folder };
+      emit();
+    }
+
+    // Offered by the settings-damaged screen and by the footer (D51b). The bridge function takes no arguments (D43).
+    async function useDefaultFolder() {
+      if (!idle() || state.form || state.post || !state.status) return;
+      if (state.status.state !== 'settings-damaged' && !offersDefaultFolder(state)) return;
+      var reply;
+      try {
+        reply = expect('useDefaultFolder', await angx.useDefaultFolder(), validUseDefault);
+      } catch (e) {
+        state.unreachable = unreachableText(e);
+        emit();
+        return;
+      }
+      if (!reply.ok) {
+        state.error = reply.error;
+        emit();
+        return;
+      }
+      state.choice = null;
+      state.tab = 'operational';
+      await load();
+    }
+
+    async function createIdentity() {
+      if (!idle() || state.choice !== 'space' || !state.status || state.status.state !== 'no-identity') return;
+      state.busy = CREATING;
+      state.error = null;
+      emit();
+      var reply;
+      try {
+        reply = expect('init', await angx.init(), validInit);
+      } catch (e) {
+        state.unreachable = unreachableText(e);
+        state.busy = null;
+        emit();
+        return;
+      }
+      state.busy = null;
+      if (reply.ok) state.seed = { seed: reply.seed, identity: reply.identity, clientType: reply.clientType };
+      else state.error = reply.error;
+      emit();
+    }
+
+    // "I have written it down": the seed is hidden and the check shows. Nothing is asked of the core (step 13.4).
+    async function confirmSeedWritten() {
+      if (!state.seed || state.busy || state.seedStep === 'check') return;
+      state.seedStep = 'check';
+      state.seedTyped = noGroups();
+      state.seedWrong = false;
+      state.seedWrongGroups = [];
+      emit();
+    }
+
+    // Holds a whole text typed for the check, split into the eight groups. It draws nothing.
+    function setSeedTyped(value) {
+      if (!state.seed || state.seedStep !== 'check' || typeof value !== 'string') return;
+      state.seedTyped = splitTyped(value);
+    }
+
+    // Holds what is typed in box number `index` (0 to 7). It draws nothing, so the boxes are never replaced while a
+    // person types.
+    function setSeedGroup(index, value) {
+      if (!state.seed || state.seedStep !== 'check') return;
+      if (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index >= SEED_GROUP_COUNT) return;
+      if (typeof value !== 'string') return;
+      state.seedTyped[index] = value.replace(/\s+/g, '');
+      // The red outline of a box goes as soon as its text changes; the red sentence stays until the next check.
+      if (state.seedWrong === true) state.seedWrongGroups[index] = false;
+    }
+
+    // "check seed": each typed group is compared with the same group of the seed. On a match the page drops the seed
+    // and the typed text at once, before it reads the folder again, and goes on. On a mismatch the red sentence shows,
+    // the wrong groups are outlined, and what was typed stays in the boxes.
+    async function checkSeedTyped() {
+      if (!state.seed || state.busy || state.seedStep !== 'check') return;
+      if (state.seed.mode === 'base-restore') return restoreWithTyped();
+      var wanted = state.seed.seed.match(/.{8}/g) || [];
+      var wrong = [];
+      var anyWrong = false;
+      for (var i = 0; i < SEED_GROUP_COUNT; i++) {
+        var differs = (state.seedTyped[i] || '').toLowerCase() !== wanted[i];
+        wrong.push(differs);
+        if (differs) anyWrong = true;
+      }
+      if (anyWrong) {
+        state.seedWrong = true;
+        state.seedWrongGroups = wrong;
+        emit();
+        return;
+      }
+      if (state.seed.mode === 'base-init') return makeBaseWithTyped();
+      state.seed = null;
+      state.seedStep = null;
+      state.seedTyped = [];
+      state.seedWrongGroups = [];
+      state.seedWrong = false;
+      state.choice = null;
+      state.tab = 'operational';
+      await load();
+    }
+
+    // "show the seed again": back to the seed screen, while the seed is still held.
+    async function showSeedAgain() {
+      if (!state.seed || state.busy || state.seedStep !== 'check') return;
+      state.seedStep = null;
+      state.seedTyped = [];
+      state.seedWrongGroups = [];
+      state.seedWrong = false;
+      emit();
+    }
+
+    // ---- a base (step 17.4.4, D219): set up, restore, and the screens of an open base ----
+    // The page sends a verb from a fixed set and typed text; the main process holds the base and the seed of a new
+    // base. Every answer is checked for its shape first (expect), as every other answer.
+    var BASE_FIELD_IDS = {
+      name: 1, description: 1, 'location': 1, contact: 1, host: 1, entries: 1, mb: 1, copies: 1, successor: 1,
+    };
+
+    function validAny(r) {
+      return !!r && typeof r.ok === 'boolean' && (r.ok === true || isText(r.error));
+    }
+    function validSeedReply(r) {
+      return validAny(r) && (r.ok === false || (isText(r.seed) && HEX64.test(r.seed)));
+    }
+    function validBaseDone(r) {
+      if (!validAny(r) || r.ok === false || r.canceled === true || isText(r.name)) return validAny(r);
+      return isText(r.baseId) && HEX64.test(r.baseId);
+    }
+    function validBase(r) {
+      if (!validAny(r)) return false;
+      if (r.ok === false) return true;
+      var room = r.room;
+      if (!room || typeof room.open !== 'boolean') return false;
+      var codeOk = isText(room.code) && /^[0-9]{6}$/.test(room.code) && isText(room.host);
+      if (room.open && !(codeOk && Number.isInteger(room.port) && Number.isInteger(room.timeLeft))) return false;
+      var texts = function (list) { return Array.isArray(list) && list.every(isText); };
+      return isTextOrNull(r.name) && typeof r.retired === 'boolean' && typeof r.firstOnline === 'boolean'
+        && texts(r.addresses) && texts(r.notices) && texts(r.warnings)
+        && !!r.online && typeof r.online.running === 'boolean' && texts(r.online.entries)
+        && !!r.limits && Number.isInteger(r.limits.mb) && Number.isInteger(r.limits.copies);
+    }
+    function validLines(r) {
+      return validAny(r) && (r.ok === false || (Array.isArray(r.lines) && r.lines.every(isText)));
+    }
+    function validHall(r) {
+      if (!validAny(r) || r.ok === false) return validAny(r);
+      return isText(r.heading) && isText(r.empty) && Array.isArray(r.rows) && r.rows.every(isText);
+    }
+
+    // Asks the base module for one verb. Resolves the checked reply, or null after showing why not.
+    async function askBase(verb, fields, isValid) {
+      try {
+        return expect('base', fields === undefined ? await angx.base(verb) : await angx.base(verb, fields), isValid);
+      } catch (e) {
+        state.unreachable = unreachableText(e);
+        emit();
+        return null;
+      }
+    }
+
+    function startBaseSetup(kind) {
+      var fresh = !!state.status && state.status.state === 'no-identity' && state.choice === 'base';
+      if (!idle() || !fresh) return Promise.resolve();
+      if (kind !== 'init' && kind !== 'restore') return Promise.resolve();
+      var first = kind === 'init' ? (state.privacy ? 'network' : 'form1') : 'folder';
+      state.setup = { kind: kind, step: first };
+      state.baseFields = {};
+      state.error = null;
+      emit();
+      return Promise.resolve();
+    }
+
+    // The network part was read: the first form of the new base comes next (step 17.4d)
+    function baseSetupNetwork() {
+      if (!state.setup || state.setup.step !== 'network') return;
+      state.setup.step = 'form1';
+      emit();
+    }
+
+    // The sync line (step 17.4e, D226). The core works out the folder and the state; the window only asks. A window
+    // whose bridge has no `sync` function, and an answer that is a refusal (the measuring window's stand-in), show no
+    // line and are not a failure.
+    async function readSync() {
+      if (typeof angx.sync !== 'function') return;
+      try {
+        var told = await angx.sync('view');
+        state.sync = validSync(told) ? told : null;
+      } catch (e) {
+        state.sync = null;
+      }
+    }
+
+    // "pause" and "resume": one fixed word each. A refusal leaves the line as it was and shows the core's sentence.
+    async function syncAct(word) {
+      if (typeof angx.sync !== 'function' || !idle() || !state.sync) return;
+      var reply;
+      try {
+        reply = expect('sync', await angx.sync(word), validSyncAct);
+      } catch (e) {
+        state.unreachable = unreachableText(e);
+        emit();
+        return;
+      }
+      if (!reply.ok) {
+        state.error = reply.error;
+        emit();
+        return;
+      }
+      state.sync = reply;
+      state.error = null;
+      emit();
+    }
+    function syncPause() { return syncAct('pause'); }
+    function syncResume() { return syncAct('resume'); }
+
+    // The privacy notice (step 17.4d, D224): reopened by the small button, closed by back, accepted by continue.
+    function privacyOpen() {
+      if (!state.privacy || !idle() || state.form || state.post) return;
+      state.noticeOpen = true;
+      emit();
+    }
+
+    function privacyBack() {
+      state.noticeOpen = false;
+      emit();
+    }
+
+    async function privacyContinue() {
+      if (!state.privacy || state.privacy.accepted !== false) return;
+      var reply;
+      try {
+        reply = expect('privacy', await angx.privacy('accept'), validPrivacyAccept);
+      } catch (e) {
+        state.unreachable = unreachableText(e);
+        emit();
+        return;
+      }
+      if (!reply.ok) {
+        state.error = reply.error;
+        emit();
+        return;
+      }
+      // a new object: the core's reply is not changed
+      state.privacy = Object.assign({}, state.privacy, { accepted: true });
+      state.error = null;
+      await readSync(); // sync may start now that the notice was read (step 17.4e)
+      emit();
+    }
+
+    // Holds what is typed in a box of a base screen. It draws nothing, so the caret stays.
+    function setBaseField(id, value) {
+      if (typeof id !== 'string' || !Object.prototype.hasOwnProperty.call(BASE_FIELD_IDS, id)) return;
+      if (typeof value !== 'string' || value.length > 2000) return;
+      state.baseFields[id] = value;
+    }
+
+    function baseSetupNext() {
+      if (!state.setup || state.setup.step !== 'form1') return Promise.resolve();
+      state.setup.step = 'form2';
+      state.error = null;
+      emit();
+      return Promise.resolve();
+    }
+
+    async function baseSetupCreate() {
+      if (!state.setup || state.setup.kind !== 'init' || state.setup.step !== 'form2' || state.busy) return;
+      var f = state.baseFields;
+      var form = {
+        name: f.name || '', description: f.description || '', 'location': f.location || '', contact: f.contact || '',
+      };
+      var checked = await askBase('form', form, validAny);
+      if (checked === null) return;
+      if (!checked.ok) {
+        state.setup.step = checked.field === 'name' || checked.field === 'description' ? 'form1' : 'form2';
+        state.error = checked.error;
+        emit();
+        return;
+      }
+      var shown = await askBase('seed', undefined, validSeedReply);
+      if (shown === null) return;
+      if (!shown.ok) {
+        state.error = shown.error;
+        emit();
+        return;
+      }
+      state.error = null;
+      state.seed = { seed: shown.seed, identity: null, clientType: null, mode: 'base-init' };
+      state.seedStep = null;
+      emit();
+    }
+
+    // The retype matched here; the main process checks it again and only then writes the base.
+    async function makeBaseWithTyped() {
+      var done = await askBase('check', { typed: state.seedTyped.join('') }, validBaseDone);
+      if (done === null) return;
+      if (!done.ok) {
+        state.seedWrong = true;
+        state.seedWrongGroups = [];
+        emit();
+        return;
+      }
+      endSeedHold();
+      state.setup = { kind: 'init', step: 'done', baseId: done.baseId };
+      state.error = null;
+      emit();
+    }
+
+    function endSeedHold() {
+      state.seed = null;
+      state.seedStep = null;
+      state.seedTyped = [];
+      state.seedWrong = false;
+      state.seedWrongGroups = [];
+      state.seedMessage = null;
+    }
+
+    async function restoreBaseFolder() {
+      if (!state.setup || state.setup.kind !== 'restore' || state.setup.step !== 'folder' || state.busy) return;
+      var picked = await askBase('restore-folder', undefined, validBaseDone);
+      if (picked === null) return;
+      if (!picked.ok) {
+        state.error = picked.error;
+        emit();
+        return;
+      }
+      if (picked.canceled === true) return;
+      state.error = null;
+      state.seed = { seed: '', identity: null, clientType: null, mode: 'base-restore' };
+      state.seedStep = 'check';
+      state.seedTyped = noGroups();
+      state.seedWrong = false;
+      state.seedWrongGroups = [];
+      state.seedMessage = null;
+      emit();
+    }
+
+    async function restoreWithTyped() {
+      var done = await askBase('restore', { typed: state.seedTyped.join('') }, validBaseDone);
+      if (done === null) return;
+      if (!done.ok) {
+        state.seedWrong = true;
+        state.seedWrongGroups = [];
+        state.seedMessage = done.error;
+        emit();
+        return;
+      }
+      endSeedHold();
+      state.setup = { kind: 'restore', step: 'done', baseId: done.baseId };
+      state.error = null;
+      emit();
+    }
+
+    // "open the base": the folder now holds a base, so it is read again and opens as one
+    async function enterBase() {
+      if (!state.setup || state.setup.step !== 'done') return;
+      state.setup = null;
+      state.choice = null;
+      await load();
+    }
+
+    async function openBaseMode() {
+      var reply = expect('base', await angx.base('open', {}), validBase);
+      if (reply.ok) state.base = reply;
+      else state.error = reply.error;
+      if (reply.ok) scheduleBaseTick();
+    }
+
+    // Once a second while a base screen shows, the code and its time left are read again (baseTick). One timer at a
+    // time; it stops by itself when the base screen is left.
+    var tickTimer = null;
+    function scheduleBaseTick() {
+      if (tickTimer !== null) return;
+      tickTimer = timers.setTimeout(function () {
+        tickTimer = null;
+        baseTick().then(function () { if (isBaseMode(state)) scheduleBaseTick(); }, function () {});
+      }, 1000);
+      // In a page the timer is a number; run outside a page (a test) it is an object that must not keep the
+      // process alive
+      var timerObject = tickTimer !== null && typeof tickTimer === 'object';
+      if (timerObject && typeof tickTimer.unref === 'function') tickTimer.unref();
+    }
+
+    async function selectBaseTab(id) {
+      if (BASE_TABS.indexOf(id) === -1 || state.busy) return;
+      state.baseTab = id;
+      state.error = null;
+      state.baseNote = null;
+      state.baseLimitsNote = null;
+      state.baseCheck = null;
+      state.retireAsk = null;
+      state.retireResult = null;
+      if (id === 'hall') {
+        var listed = await askBase('hall', undefined, validHall);
+        if (listed === null) return;
+        if (listed.ok) state.baseHall = { heading: listed.heading, rows: listed.rows, empty: listed.empty };
+        else state.error = listed.error;
+      }
+      emit();
+    }
+
+    function entryList(text) {
+      var lines = String(text).split(/\r?\n/).map(function (l) { return l.trim(); });
+      return lines.filter(function (l) { return l !== ''; });
+    }
+
+    // One press of a button of a base screen. The folder is never sent, only a verb and typed text.
+    async function baseCall(action) {
+      if (!isBaseMode(state) || state.busy || !state.base) return;
+      var b = state.base;
+      var f = state.baseFields;
+      var verb;
+      var fields;
+      var isValid = validBase;
+      if (action === 'room-close') verb = 'room-close';
+      else if (action === 'room-open') {
+        // only an address of the list is ever sent
+        if (f.host !== undefined && b.addresses.indexOf(f.host) === -1) return;
+        var host = f.host !== undefined ? f.host : b.addresses[0];
+        if (host === undefined) return;
+        verb = 'room-open';
+        fields = { host: host };
+      } else if (action === 'online-go') {
+        verb = 'online-go';
+        fields = { entries: entryList(f.entries !== undefined ? f.entries : b.online.entries.join('\n')) };
+      } else if (action === 'online-stop') verb = 'online-stop';
+      else if (action === 'online-switch') {
+        verb = 'online-saved';
+        var typedEntries = f.entries !== undefined ? f.entries : b.online.entries.join('\n');
+        fields = { on: b.online.saved !== true, entries: entryList(typedEntries) };
+      } else if (action === 'limits-set') {
+        verb = 'limits';
+        fields = {
+          mb: f.mb !== undefined ? f.mb : String(b.limits.mb),
+          copies: f.copies !== undefined ? f.copies : String(b.limits.copies),
+        };
+        isValid = validLines;
+      } else if (action === 'hall-check') {
+        verb = 'hall-check';
+        isValid = validLines;
+      } else if (action === 'retire-ask') {
+        verb = 'retire-ask';
+        fields = { successor: (f.successor || '').trim() };
+        isValid = function (r) { return validLines(r) && (r.ok === false || isText(r.question)); };
+        state.retireResult = null;
+      } else return;
+      var reply = await askBase(verb, fields, isValid);
+      if (reply === null) return;
+      if (!reply.ok) {
+        state.error = reply.error;
+        emit();
+        return;
+      }
+      state.error = null;
+      if (action === 'limits-set') {
+        state.base.limits = { mb: Number(fields.mb), copies: Number(fields.copies) };
+        state.baseFields.mb = undefined; // the boxes show the new limits from now on
+        state.baseFields.copies = undefined;
+        state.baseLimitsNote = reply.lines.length > 3 ? reply.lines[3] : null;
+      } else if (action === 'hall-check') state.baseCheck = reply.lines;
+      else if (action === 'retire-ask') state.retireAsk = { lines: reply.lines, question: reply.question };
+      else {
+        state.base = reply;
+        state.baseNote = action === 'online-switch' && isText(reply.note) ? reply.note : null;
+      }
+      emit();
+    }
+
+    async function retireAnswer(yes) {
+      if (!isBaseMode(state) || state.busy || !state.retireAsk) return;
+      var reply = await askBase('retire', { yes: yes === true }, validLines);
+      if (reply === null) return;
+      if (!reply.ok) {
+        state.error = reply.error;
+        emit();
+        return;
+      }
+      state.error = null;
+      state.retireAsk = null;
+      state.retireResult = reply.lines;
+      emit();
+    }
+
+    // Each second on the room tab: the code and its time left are read again. Other tabs are drawn again only when
+    // something that shows there changed, so what is being typed is never taken away.
+    async function baseTick() {
+      if (!isBaseMode(state) || state.busy || !state.base) return;
+      var reply;
+      try {
+        reply = expect('base', await angx.base('state'), validBase);
+      } catch (e) {
+        return;
+      }
+      if (!reply.ok) return;
+      var keyOf = function (b) {
+        return JSON.stringify([b.room.open, b.retired, b.online.running, b.notices, b.addresses]);
+      };
+      var changed = keyOf(state.base) !== keyOf(reply);
+      state.base = reply;
+      if (changed || (state.baseTab === 'room' && reply.room.open)) emit();
+    }
+
+    function selectClientType(value) {
+      if (!idle() || !state.status || state.status.state !== 'no-identity') return Promise.resolve();
+      if (value !== 'space' && value !== 'base') return Promise.resolve();
+      state.choice = value;
+      state.error = null;
+      emit();
+      return Promise.resolve();
+    }
+
+    // Switches between the two lists. The nodes were read with the status, so this asks the core nothing.
+    function selectTab(id) {
+      if (isBaseMode(state)) return selectBaseTab(id);
+      if (!idle() || !showsTabs(state) || state.form || state.post) return Promise.resolve();
+      // while a design form, a pointer form or its question is open the tabs do nothing (as for the other forms, D60 k)
+      var inDesigns = state.tab === 'designs' && !!state.designs;
+      if (inDesigns && state.designs.mode !== 'list' && state.designs.mode !== 'detail') return Promise.resolve();
+      state.baseView = null; // a tab press leaves the base view and the node view of the search
+      if (state.search) state.search.node = null;
+      if (id === 'search') return showSearch();
+      if (id === 'designs') return showDesigns();
+      if (id === 'library') return showLibrary();
+      if (id === 'places') return showPlaces();
+      if (id === 'replicated') return showReplicated();
+      if (id !== 'operational' && id !== 'commons') return Promise.resolve();
+      state.node = null; // either tab leaves the node view (D60d)
+      state.tab = id;
+      state.notice = null;
+      clearOpenError();
+      emit();
+      return Promise.resolve();
+    }
+
+    // ---- the library (step 9.9, D114) ----
+
+    // Reads the library from the core. Returns true when the answer was good. A failure puts the core's words on the
+    // red line.
+    async function readLibrary() {
+      var reply;
+      try {
+        reply = expect('libraryView', await angx.libraryView(), validLibraryView);
+      } catch (e) {
+        state.error = unreachableText(e);
+        return false;
+      }
+      if (!reply.ok) {
+        state.error = hideKeys(reply.error);
+        return false;
+      }
+      state.library = reply.view;
+      return true;
+    }
+
+    // Choosing the Library tab asks the core for the library (it was not read with the lists). If that fails, the
+    // screen stays where it was and the red line says why.
+    async function showLibrary() {
+      state.libraryWorking = true;
+      var good = await readLibrary();
+      state.libraryWorking = false;
+      if (good) {
+        state.node = null;
+        state.tab = 'library';
+        state.notice = null;
+        clearOpenError();
+      }
+      emit();
+    }
+
+    // "switch on" or "switch off": the question comes first, and nothing changes until the owner answers yes.
+    function switchLibrary() {
+      if (!idle() || !showsTabs(state) || state.form || state.post || state.node) return Promise.resolve();
+      if (state.tab !== 'library' || !state.library) return Promise.resolve();
+      state.libraryAsk = { kind: state.library.on ? 'off' : 'on' };
+      emit();
+      return Promise.resolve();
+    }
+
+    // The node view's library button: "add to library" or "remove from library", with its question.
+    function libraryNode() {
+      if (!idle() || !showsTabs(state) || !state.node || state.post || state.form) return Promise.resolve();
+      if (identityDamaged(state.status)) return Promise.resolve();
+      state.libraryAsk = { kind: state.node.node.inLibrary === true ? 'remove' : 'add', name: state.node.name };
+      emit();
+      return Promise.resolve();
+    }
+
+    // "copy library key": the key from the view that is on screen is copied; the green note appears only
+    // when the copy worked. Nothing is read or sent.
+    async function copyLibraryKey() {
+      if (!idle() || !showsTabs(state) || state.tab !== 'library' || !state.library) return;
+      if (!state.library.on || typeof state.library.key !== 'string' || typeof copyText !== 'function') return;
+      var worked = false;
+      try {
+        worked = (await copyText(state.library.key)) === true;
+      } catch (e) {
+        worked = false;
+      }
+      state.error = worked ? null : COPY_FAILED;
+      state.notice = worked ? NOTE_KEY_COPIED : null;
+      emit();
+    }
+
+    function libraryNo() {
+      if (!state.libraryAsk) return Promise.resolve();
+      state.libraryAsk = null;
+      emit();
+      return Promise.resolve();
+    }
+
+    // yes: the one change is sent. A refusal puts the core's sentence on the red line and changes nothing on screen.
+    // After a good switch the library is read again; the green note says what happened.
+    async function libraryYes() {
+      var ask = state.libraryAsk;
+      if (!ask) return;
+      if (ask.kind === 'add-replicated' || ask.kind === 'remove-replicated') return answerReplicatedLibrary(ask);
+      state.libraryAsk = null;
+      state.libraryWorking = true;
+      state.error = null;
+      state.notice = null;
+      emit();
+      var switching = ask.kind === 'on' || ask.kind === 'off';
+      var reply;
+      try {
+        reply = switching
+          ? expect('setLibraryOn', await angx.setLibraryOn(ask.kind === 'on'), validLibrarySetOn)
+          : expect('setLibraryNode', await angx.setLibraryNode(ask.name, ask.kind === 'add'), validLibrarySetNode);
+      } catch (e) {
+        // The reply did not come: nobody knows whether it was done, so the tab is read again.
+        var lost = unreachableText(e);
+        if (switching) await readLibrary();
+        state.libraryWorking = false;
+        state.error = lost;
+        emit();
+        return;
+      }
+      if (!reply.ok) {
+        state.libraryWorking = false;
+        state.error = hideKeys(reply.error);
+        emit();
+        return;
+      }
+      if (switching) {
+        state.notice = ask.kind === 'on' ? NOTE_LIBRARY_ON : NOTE_LIBRARY_OFF;
+        await readLibrary();
+      } else {
+        state.node.node.inLibrary = reply.inLibrary;
+        state.notice = ask.kind === 'remove' ? NOTE_REMOVED : (reply.libraryOn ? NOTE_ADDED_ON : NOTE_ADDED_OFF);
+      }
+      state.libraryWorking = false;
+      emit();
+    }
+
+    // The error line from a failed open goes away on the next successful open, tab change or back to list (D60i).
+    function clearOpenError() {
+      if (!state.openError) return;
+      state.error = null;
+      state.openError = false;
+    }
+
+    // Opens the row at `index` among the rows of the tab being shown (D60a). The log name is found here, from the nodes
+    // the list carried, and is sent to the core alone. The list stays in place while the answer is on its way (D60b).
+    async function openNode(index) {
+      if (!idle() || !showsTabs(state) || state.form || state.node) return;
+      var rows = (state.nodes || []).filter(function (n) { return n.log === currentTab(state).log; });
+      if (!Number.isInteger(index) || index < 0 || index >= rows.length) return;
+      var name = rows[index].name;
+      state.notice = null; // opening a node is a press: the green line goes away (D60 m)
+      var seq = state.openSeq + 1;
+      state.openSeq = seq;
+      state.opening = true;
+      var reply;
+      try {
+        reply = expect('showNode', await angx.showNode(name), validShown);
+      } catch (e) {
+        if (state.openSeq !== seq) return; // an old answer (D60c)
+        state.opening = false;
+        state.error = unreachableText(e); // the list stays; the existing red line says it (D60h)
+        state.openError = true;
+        emit();
+        return;
+      }
+      if (state.openSeq !== seq) return; // an old answer (D60c)
+      state.opening = false;
+      if (!reply.ok) {
+        state.error = hideKeys(reply.error); // the core's own words (D60g)
+        state.openError = true;
+        emit();
+        return;
+      }
+      clearOpenError();
+      state.node = { name: name, node: reply.node };
+      state.tab = reply.node.log;
+      emit();
+    }
+
+    function backToList() {
+      // "back to list" at the end of a check-in, witness or forget session leaves it (step 17.2)
+      if (state.session) return state.session.stage === 'done' ? closeSession() : Promise.resolve();
+      // the base view goes back to the places list (step 17.3b.4)
+      if (state.baseView) {
+        state.baseView = null;
+        state.error = null;
+        emit();
+        return Promise.resolve();
+      }
+      // the node view of a search result goes back to the results (step 17.5b)
+      if (state.tab === 'search' && state.search && state.search.node !== null) {
+        state.search.node = null;
+        state.error = null;
+        emit();
+        return Promise.resolve();
+      }
+      // a design's detail goes back to the list of designs (step 17.4c)
+      if (designsOpen() && state.designs.mode === 'detail') {
+        state.designs.mode = 'list';
+        state.designs.note = null;
+        state.designs.error = null;
+        emit();
+        return Promise.resolve();
+      }
+      if (!idle() || !state.node || state.post) return Promise.resolve();
+      state.node = null;
+      state.notice = null;
+      clearOpenError();
+      emit();
+      return Promise.resolve();
+    }
+
+    // Asks the core about one answer. An answer that arrives for an older value, or for a form that is gone, is dropped.
+    async function askCore(form, id) {
+      var f = form.fields[id];
+      f.seq += 1;
+      var seq = f.seq;
+      f.status = 'checking';
+      f.error = null;
+      emit();
+      var finish;
+      var running = new Promise(function (resolve) { finish = resolve; });
+      form.inFlight.push(running);
+      var reply;
+      try {
+        reply = expect('checkRegisterField', await angx.checkRegisterField(id, f.value, form.log), validCheck);
+      } catch (e) {
+        reply = { ok: false, message: unreachableText(e) };
+      }
+      if (state.form === form && f.seq === seq) {
+        f.status = reply.ok ? 'ok' : 'bad';
+        f.settled = f.status;
+        f.error = reply.ok ? null : hideKeys(reply.message);
+        emit();
+      }
+      form.inFlight.splice(form.inFlight.indexOf(running), 1);
+      finish();
+    }
+
+    // Opens the Register Node form for the tab being shown (D53). Curation starts on its default, open.
+    function openRegister() {
+      if (!idle() || !showsTabs(state) || identityDamaged(state.status) || state.form || state.node) return Promise.resolve();
+      if (state.tab === 'library') return Promise.resolve();
+      state.notice = null;
+      var fields = {};
+      FORM_FIELDS.forEach(function (meta) { fields[meta.id] = { value: '', status: 'idle', settled: null, error: null, seq: 0 }; });
+      fields.curation.value = 'open';
+      // `library` is the answer to the library question: neither choice at first (D114 (d)); it is never part of the
+      // entry.
+      state.form = {
+        log: currentTab(state).log, fields: fields, builtFromShape: 'url', library: null, refusal: null,
+        sending: false, inFlight: [],
+      };
+      return askCore(state.form, 'curation');
+    }
+
+    // The built from choice (D63): only the placeholder changes. The box text is kept, the core is not asked, and the
+    // choice is never part of what is sent.
+    function setBuiltFromShape(id) {
+      var form = state.form;
+      if (!form || form.sending || builtFromShape(id) === null) return Promise.resolve();
+      form.builtFromShape = id;
+      emit();
+      return Promise.resolve();
+    }
+
+    // The library choice: "yes" or "no", and nothing else.
+    function setRegisterLibrary(value) {
+      var form = state.form;
+      if (!form || form.sending || (value !== 'yes' && value !== 'no')) return Promise.resolve();
+      form.library = value;
+      form.refusal = null;
+      emit();
+      return Promise.resolve();
+    }
+
+    function setRegisterField(id, value) {
+      var form = state.form;
+      if (!form || form.sending || !formField(id) || typeof value !== 'string') return Promise.resolve();
+      var f = form.fields[id];
+      f.value = value;
+      form.refusal = null;
+      if (value === '' && !formField(id).required) {
+        f.seq += 1;
+        f.status = 'idle';
+        f.settled = null;
+        f.error = null;
+        emit();
+        return Promise.resolve();
+      }
+      return askCore(form, id);
+    }
+
+    function cancelRegister() {
+      if (!state.form || state.form.sending) return Promise.resolve();
+      state.form = null;
+      emit();
+      return Promise.resolve();
+    }
+
+    // Sends the registration (D53). Only the answers the form holds are sent; a blank optional answer is left out.
+    // A refusal or a failure keeps the form open with its text. Success closes it and reads the lists again.
+    async function submitRegister() {
+      var form = state.form;
+      if (!form || !idle() || !looksReady(form)) return;
+      // The form locks as soon as Register is pressed. If an answer is still on its way, wait for it, then send only if
+      // the core approved every field; otherwise nothing is sent and the form opens again with the problem showing.
+      form.sending = true;
+      emit();
+      while (form.inFlight.length > 0) await Promise.all(form.inFlight.slice());
+      if (state.form !== form) return;
+      if (!allApproved(form)) {
+        form.sending = false;
+        emit();
+        return;
+      }
+      var answers = { log: form.log };
+      FORM_FIELDS.forEach(function (meta) {
+        var value = form.fields[meta.id].value;
+        if (meta.required || value !== '') answers[meta.id] = value;
+      });
+      // The answer goes with the request; the core keeps it only in the library (D108 (c)).
+      answers.library = form.library;
+      var reply;
+      try {
+        reply = expect('registerNode', await angx.registerNode(answers), validRegistered);
+      } catch (e) {
+        form.sending = false;
+        form.refusal = unreachableText(e);
+        emit();
+        return;
+      }
+      form.sending = false;
+      if (!reply.ok) {
+        form.refusal = hideKeys(reply.error);
+        emit();
+        return;
+      }
+      state.form = null;
+      await load();
+      // If the lists could not be read, the failure screen is showing and the line is not drawn; the next load clears it.
+      state.notice = 'Node registered: ' + reply.shortId + '.';
+      state.noteFor = state.notice;
+      state.noteLines = [];
+      if (reply.library === 'added') {
+        state.noteLines = [{ text: reply.libraryOn ? NOTE_ADDED_ON : NOTE_ADDED_OFF, tone: 'good' }];
+      }
+      if (reply.library === 'not-added') {
+        state.noteLines = [{ text: LIBRARY_DAMAGED, tone: 'error' }, { text: NOTE_NOT_ADDED, tone: 'normal' }];
+      }
+      emit();
+    }
+
+    // ---- the Post Signal form (D57, D60, D62) ----
+    // `state.post` belongs to the node held in `state.node`. Choosing a type and typing a message each ask the core about that
+    // answer; the successor is a choice and is not asked about (D61). An answer that arrives for an older value, or for a form
+    // that is gone, is dropped. While the form is open the tabs, back to list and the folder buttons do nothing (D60 k).
+    function freshSuccessor() { return { value: 'none', choices: [], status: 'idle', error: null }; }
+
+    function openPostSignal() {
+      if (!idle() || !showsTabs(state) || identityDamaged(state.status) || !state.node || state.post || state.form) return Promise.resolve();
+      var shown = state.node.node;
+      if (shown.retired === true || shown.logCheck !== 'PASS') return Promise.resolve();
+      state.notice = null;
+      var fields = {};
+      ['signal_type', 'message'].forEach(function (id) { fields[id] = { value: '', status: 'idle', settled: null, error: null, seq: 0 }; });
+      state.post = {
+        fields: fields, successor: freshSuccessor(), attach: freshAttach(), refusal: null, sending: false, inFlight: [],
+      };
+      emit();
+      return Promise.resolve();
+    }
+
+    // Asks the core about one answer, with the field and the value only (D61).
+    async function askSignal(post, id) {
+      var f = post.fields[id];
+      f.seq += 1;
+      var seq = f.seq;
+      f.status = 'checking';
+      f.error = null;
+      emit();
+      var finish;
+      var running = new Promise(function (resolve) { finish = resolve; });
+      post.inFlight.push(running);
+      var reply;
+      try {
+        reply = expect('checkSignalField', await angx.checkSignalField(id, f.value), validCheck);
+      } catch (e) {
+        reply = { ok: false, message: unreachableText(e) };
+      }
+      if (state.post === post && f.seq === seq) {
+        f.status = reply.ok ? 'ok' : 'bad';
+        f.settled = f.status;
+        f.error = reply.ok ? null : hideKeys(reply.message);
+        emit();
+      }
+      post.inFlight.splice(post.inFlight.indexOf(running), 1);
+      finish();
+    }
+
+    // Asks for the successor choices of the node being retired, by its log name (D61 item 3). A failure leaves only "none" and
+    // puts the text under the successor dropdown; the answer of an older request, or of a form that is gone, is dropped.
+    async function loadSuccessors(post, successor) {
+      var name = state.node.name;
+      var reply;
+      try {
+        reply = expect('listSuccessorChoices', await angx.listSuccessorChoices(name), validChoices);
+      } catch (e) {
+        reply = { ok: false, error: unreachableText(e) };
+      }
+      if (state.post !== post || post.successor !== successor) return;
+      if (reply.ok) {
+        successor.choices = reply.choices;
+        successor.status = 'ready';
+        successor.error = null;
+      } else {
+        successor.choices = [];
+        successor.status = 'failed';
+        successor.error = hideKeys(reply.error);
+      }
+      emit();
+    }
+
+    function setSignalType(value) {
+      var post = state.post;
+      if (!post || post.sending || typeof value !== 'string') return Promise.resolve();
+      var f = post.fields.signal_type;
+      var was = f.value;
+      f.value = value;
+      post.refusal = null;
+      // Whatever was chosen or shown for the successor is dropped when the type changes away from "retired" (D57), and starts
+      // afresh when "retired" is chosen again (D62 i, j).
+      var entering = was !== 'retired' && value === 'retired';
+      // A file can ride on a learning signal only: leaving "learning" lets go of a held file (step 17.1g).
+      if (value !== 'learning') letGoOfFile(post);
+      if (was === 'retired' && value !== 'retired') post.successor = freshSuccessor();
+      if (entering) {
+        post.successor = freshSuccessor();
+        post.successor.status = 'loading';
+      }
+      var asked = askSignal(post, 'signal_type');
+      return entering ? Promise.all([asked, loadSuccessors(post, post.successor)]) : asked;
+    }
+
+    // ---- the attach part (step 17.1g) ----
+    // The file itself is held by the main process; here only its name and the core's sentences are kept. Nothing
+    // is sent to the core with these calls: the file picker opens in the main process (D43).
+    // Lets go of a held file and clears the part's lines. The window does not wait for the answer of the bridge.
+    function letGoOfFile(post) {
+      var had = post.attach.file !== null;
+      post.attach.file = null;
+      post.attach.note = null;
+      post.attach.error = null;
+      if (had) {
+        try {
+          Promise.resolve(angx.dropAttachment()).catch(function () {});
+        } catch (e) { /* the next post drops it anyway */ }
+      }
+    }
+
+    async function chooseAttachment() {
+      var post = attachOwner();
+      if (!post || post.sending || post.attach.busy) return;
+      if (post === state.post && post.fields.signal_type.value !== 'learning') return;
+      var a = post.attach;
+      a.busy = true;
+      emit();
+      var reply;
+      try {
+        reply = expect('chooseAttachment', await angx.chooseAttachment(), validChosen);
+      } catch (e) {
+        if (attachOwner() !== post) return;
+        a.busy = false;
+        a.file = null;
+        a.note = null;
+        a.error = unreachableText(e);
+        emit();
+        return;
+      }
+      if (attachOwner() !== post) return;
+      a.busy = false;
+      if (reply.ok && reply.canceled === true) {
+        emit();
+        return;
+      }
+      a.note = null;
+      if (!reply.ok) {
+        a.file = null; // the main process lets go of an earlier file when it refuses a new one
+        a.error = reply.error;
+      } else {
+        a.error = null;
+        a.file = {
+          name: reply.name, notes: reply.notes, hidden: reply.hidden, question: reply.question, answered: null,
+        };
+      }
+      post.refusal = null;
+      emit();
+    }
+
+    // yes to the hidden-details question: the cleaned copy will be attached. no: nothing is attached, the file is
+    // let go.
+    function answerAttachmentClean(value) {
+      var post = attachOwner();
+      if (!post || post.sending || post.attach.busy) return Promise.resolve();
+      if (post.attach.file === null || !post.attach.file.hidden) return Promise.resolve();
+      if (post.attach.file.answered !== null) return Promise.resolve();
+      if (value === 'yes') {
+        post.attach.file.answered = 'yes';
+        post.refusal = null;
+        emit();
+      } else if (value === 'no') {
+        letGoOfFile(post);
+        post.attach.note = ATTACH_NOT_ATTACHED;
+        emit();
+      }
+      return Promise.resolve();
+    }
+
+    function dropAttachment() {
+      var post = attachOwner();
+      if (!post || post.sending || post.attach.busy || post.attach.file === null) return Promise.resolve();
+      letGoOfFile(post);
+      emit();
+      return Promise.resolve();
+    }
+
+    function setSignalMessage(value) {
+      var post = state.post;
+      if (!post || post.sending || typeof value !== 'string') return Promise.resolve();
+      post.fields.message.value = value;
+      post.refusal = null;
+      return askSignal(post, 'message');
+    }
+
+    // The choice is "none" or an index into the choices the core gave. The core is not asked (D61).
+    function setSuccessor(choice) {
+      var post = state.post;
+      if (!post || post.sending || typeof choice !== 'string') return Promise.resolve();
+      if (post.fields.signal_type.value !== 'retired' || post.successor.status !== 'ready') return Promise.resolve();
+      var valid = choice === 'none' || (/^(0|[1-9][0-9]*)$/.test(choice) && Number(choice) < post.successor.choices.length);
+      if (!valid) return Promise.resolve();
+      post.successor.value = choice;
+      post.refusal = null;
+      emit();
+      return Promise.resolve();
+    }
+
+    // Sends the post (D62 g to n). The form locks as soon as post is pressed. If an answer is still on its way, wait for it, then
+    // send only if the core approved the current text of both fields; otherwise nothing is sent and the form opens again with
+    // the problem showing. Only signal_type, message and (when retiring with a node chosen) the successor's log name are sent;
+    // the core works out the id (D61). A refusal, a bridge failure and a reply that makes no sense all keep the form open with
+    // its text and leave post off until something is changed: after the last two the outcome is not known.
+    async function submitPostSignal() {
+      var post = state.post;
+      if (!post || !idle() || !postReady(post)) return;
+      post.sending = true;
+      emit();
+      while (post.inFlight.length > 0) await Promise.all(post.inFlight.slice());
+      if (state.post !== post) return;
+      if (post.fields.signal_type.status !== 'ok' || post.fields.message.status !== 'ok') {
+        post.sending = false;
+        emit();
+        return;
+      }
+      var name = state.node.name;
+      var fields = { signal_type: post.fields.signal_type.value, message: post.fields.message.value };
+      if (fields.signal_type === 'retired' && post.successor.value !== 'none') {
+        fields.successor = post.successor.choices[Number(post.successor.value)].name;
+      }
+      if (post.attach.file !== null) {
+        fields.attach = true; // the file is held by the main process; this only says to use it
+        if (post.attach.file.hidden) fields.clean = true; // the steward answered yes (post waits for the answer)
+      }
+      var reply;
+      try {
+        reply = expect('postSignal', await angx.postSignal(name, fields), validPosted);
+      } catch (e) {
+        if (state.post !== post) return;
+        post.sending = false;
+        post.refusal = unreachableText(e);
+        emit();
+        return;
+      }
+      if (state.post !== post) return;
+      if (!reply.ok) {
+        post.sending = false;
+        post.refusal = hideKeys(reply.error);
+        emit();
+        return;
+      }
+      await readAgainAfterPost(post, name, reply.shortId);
+    }
+
+    // The post worked. The form stays locked while the node and the list are read again, so nothing flashes; then it closes and
+    // the node view shows with the new signal and the green line (D60 m). If the node cannot be read again the list shows with
+    // the line above it. If the list cannot be read, the failure screen shows, as after a registration.
+    async function readAgainAfterPost(post, name, shortId) {
+      var again = null;
+      try {
+        var shown = expect('showNode', await angx.showNode(name), validShown);
+        if (shown.ok) again = shown.node;
+      } catch (e) { again = null; }
+      var listed = null;
+      var listError = null;
+      try {
+        listed = expect('listNodes', await angx.listNodes(), validNodes);
+        if (!listed.ok) listError = new Error(listed.error);
+      } catch (e) { listError = e; }
+      if (state.post !== post) return;
+      state.post = null;
+      state.notice = 'Signal posted on ' + shortId + '.';
+      if (listError) {
+        state.unreachable = unreachableText(listError);
+        emit();
+        return;
+      }
+      state.nodes = listed.nodes;
+      state.nodesGap = listed.gap === true;
+      state.node = again === null ? null : { name: name, node: again };
+      emit();
+    }
+
+    function cancelPostSignal() {
+      if (!state.post || state.post.sending) return Promise.resolve();
+      letGoOfFile(state.post);
+      state.post = null;
+      emit();
+      return Promise.resolve();
+    }
+
+    function checkAgain() { return idle() ? load() : Promise.resolve(); }
+
+    // ---- export and import (D66, D67) ----
+
+    // Starting an export or an import clears the last result (green line, red line, block) and shows the waiting look at once.
+    function startBackup(waitingText) {
+      state.notice = null;
+      state.hintFor = null;
+      state.error = null;
+      state.openError = false;
+      state.block = null;
+      state.backupWaiting = waitingText;
+      emit();
+    }
+
+    // Reads the node list again after an import. A failure leaves the list as it was and puts the core's trouble on the red line.
+    async function readNodesAgain() {
+      try {
+        var listed = expect('listNodes', await angx.listNodes(), validNodes);
+        if (!listed.ok) throw new Error(listed.error);
+        state.nodes = listed.nodes;
+        state.nodesGap = listed.gap === true;
+      } catch (e) {
+        state.error = unreachableText(e);
+      }
+    }
+
+    // The reply to an export that did not come, or came in a shape nobody knows (D67).
+    function exportLost() {
+      state.backupWaiting = null;
+      state.block = plainBlock('EXPORT NOT CONFIRMED', 'The export may have been partly done. Do not rely on that backup.');
+      emit();
+    }
+
+    // Pressing "export backup" opens the dialog; a folder that passes its checks comes back as a question (D70), and the backup is
+    // written only after yes (pickYes).
+    async function exportBackup() {
+      if (!backupEnabled(state)) return;
+      startBackup(EXPORT_WAITING);
+      var reply;
+      try {
+        reply = expect('exportBackup', await angx.exportBackup(), validPickStep);
+      } catch (e) {
+        exportLost();
+        return;
+      }
+      state.backupWaiting = null;
+      if (reply.ok === false) state.error = hideKeys(reply.error);
+      else if (reply.pending === true) state.pick = { kind: 'export', folder: reply.folder };
+      emit();
+    }
+
+    // The owner said yes to saving the backup in the held folder: the waiting line shows again, then the result (D66, D67).
+    async function answerExport() {
+      startBackup(EXPORT_WAITING);
+      var reply;
+      try {
+        reply = expect('answerPick', await angx.answerPick(true), validExport);
+      } catch (e) {
+        exportLost();
+        return;
+      }
+      state.backupWaiting = null;
+      if (reply.ok === false) {
+        if (reply.incomplete === true) state.block = plainBlock('INCOMPLETE BACKUP', hideKeys(reply.error));
+        else state.error = hideKeys(reply.error);
+      } else if (reply.canceled === false) {
+        if ((reply.notSaved !== undefined && reply.notSaved.length > 0) || reply.gap === true) {
+          state.block = incompleteBlock(reply);
+        } else {
+          state.notice = 'Backup saved in the folder you chose: ' + filesText(reply.saved) + '.';
+          state.hintFor = state.notice;
+        }
+      }
+      emit();
+    }
+
+    // Pressing "import backup" opens the dialog; a folder with backup files comes back as a question (D70), and the import runs
+    // only after yes (pickYes).
+    async function importBackup() {
+      if (!backupEnabled(state)) return;
+      startBackup(IMPORT_WAITING);
+      var picked = null;
+      try {
+        picked = expect('importBackup', await angx.importBackup(), validPickStep);
+      } catch (e) {
+        await settleImport(null, true);
+        return;
+      }
+      state.backupWaiting = null;
+      if (picked.ok === false) state.error = hideKeys(picked.error);
+      else if (picked.pending === true) state.pick = { kind: 'import', folder: picked.folder };
+      emit();
+    }
+
+    // The owner said yes to importing from the held folder: the waiting line shows again, then the result (D66, D67).
+    async function answerImport() {
+      startBackup(IMPORT_WAITING);
+      var reply = null;
+      var lost = false;
+      try {
+        reply = expect('answerPick', await angx.answerPick(true), validImport);
+      } catch (e) {
+        lost = true;
+      }
+      await settleImport(reply, lost);
+    }
+
+    async function settleImport(reply, lost) {
+      // The list is read again when the import wrote something, and always when the reply was lost: it may have written.
+      var wrote = lost || (reply.ok === true && reply.canceled === false && reply.updated > 0) || (reply.ok === false && reply.stopped === true && reply.updated > 0);
+      if (wrote) {
+        state.backupWaiting = CHECKING;
+        emit();
+        await readNodesAgain();
+      }
+      state.backupWaiting = null;
+      if (lost) {
+        state.block = plainBlock('IMPORT NOT CONFIRMED', 'The import may have been partly done. Check the node list before importing again.');
+      } else if (reply.ok === false) {
+        if (reply.stopped === true) state.block = stoppedBlock(reply);
+        else state.error = hideKeys(reply.error);
+      } else if (reply.canceled === false) {
+        state.notice = 'Backup imported: ' + countsText(reply.updated, reply.upToDate) + '.';
+      }
+      emit();
+    }
+
+    // The owner said yes to using the data folder the dialog returned (D70). The question goes at once; the waiting line shows, on
+    // the list with the rest dimmed, or alone on a screen with no list; then the folder is read again. A refusal at yes (the folder
+    // changed since the pick) is shown on the red line. A reply that never came shows the failure line and reads the folder again,
+    // so the footer shows the folder really in use.
+    async function answerData() {
+      if (showsTabs(state)) state.backupWaiting = CHECKING;
+      else state.busy = CHECKING;
+      beginCheck();
+      state.error = null;
+      emit();
+      var reply = null;
+      var lost = null;
+      try {
+        reply = expect('answerPick', await angx.answerPick(true), validChoose);
+      } catch (e) {
+        lost = e;
+      }
+      if (lost !== null) {
+        state.backupWaiting = null;
+        state.busy = null;
+        await load();
+        state.error = unreachableText(lost);
+        emit();
+        return;
+      }
+      if (!reply.ok || reply.canceled === true) {
+        await endCheck();
+        state.backupWaiting = null;
+        state.busy = null;
+        if (!reply.ok) state.error = reply.error;
+        emit();
+        return;
+      }
+      state.backupWaiting = null;
+      state.busy = null;
+      state.choice = null;
+      state.tab = 'operational';
+      await load();
+    }
+
+    // yes and no answer the folder question (D70). Pressing yes or no when no question shows does nothing, and the question goes the
+    // moment either is pressed, so a second press finds nothing to answer.
+    async function pickYes() {
+      var pick = state.pick;
+      if (!pick) return;
+      state.pick = null;
+      if (pick.kind === 'data') await answerData();
+      else if (pick.kind === 'export') await answerExport();
+      else await answerImport();
+    }
+
+    async function pickNo() {
+      if (!state.pick) return;
+      state.pick = null;
+      emit();
+      try {
+        await angx.answerPick(false);
+      } catch (e) {
+        // The held folder is dropped either way, and the screen is back as it was; nothing is shown (D70).
+      }
+    }
+
+    // ---- the places (step 17.2, finding 5) ----
+    // Reads what the places tab shows. A core that cannot answer leaves the tab out and breaks nothing else.
+    async function readPlaces() {
+      try {
+        var reply = expect('placesView', await angx.placesView(), validPlaces);
+        state.places = reply.ok ? reply : null;
+      } catch (e) {
+        state.places = null;
+      }
+      // the bases where a copy was left (step 17.3b.4); a core that cannot answer shows none, and breaks nothing else
+      try {
+        var listed = expect('bases', await angx.bases('list'), validBases);
+        state.bases = listed.ok ? listed.bases : [];
+      } catch (e) {
+        state.bases = [];
+      }
+      if (state.tab === 'places' && !(state.places && state.places.visible)) state.tab = 'operational';
+    }
+
+    // ---- the base view and the places refresh (step 17.3b.4, D218) ----
+    async function openBase(index) {
+      if (!idle() || state.tab !== 'places' || state.baseView) return;
+      if (!state.bases.some(function (b) { return b.index === index; })) return;
+      var reply;
+      try {
+        reply = expect('bases', await angx.bases('open', index), validLinesReply);
+      } catch (e) {
+        state.error = unreachableText(e);
+        emit();
+        return;
+      }
+      if (!reply.ok) {
+        state.error = hideKeys(reply.error);
+        emit();
+        return;
+      }
+      state.error = null;
+      state.baseView = { index: index, name: reply.name === undefined ? '' : reply.name, lines: reply.lines };
+      emit();
+    }
+
+    // ---- the search tab (step 17.5b) ----
+    // The tab is made on its first press and keeps its boxes and results until the folder changes. It asks the network
+    // nothing: the core reads only the copies held.
+    function showSearch() {
+      if (!state.search) {
+        state.search = {
+          fields: { text: '', type: 'any', log: 'any', witnessed: 'any' }, result: null, node: null, busy: false,
+        };
+      }
+      state.search.node = null;
+      state.node = null;
+      state.tab = 'search';
+      state.notice = null;
+      clearOpenError();
+      emit();
+      return Promise.resolve();
+    }
+
+    // Typing in the box or choosing a type: kept, and not drawn again (a redraw would take the caret away).
+    function setSearchField(id, value) {
+      if (!state.search || typeof value !== 'string') return;
+      if (id !== 'text' && id !== 'type') return;
+      state.search.fields[id] = value;
+    }
+
+    function searchChoose(kind, word) {
+      var s = state.search;
+      var words = kind === 'log' ? SEARCH_LOGS : (kind === 'witnessed' ? SEARCH_WITNESSED : null);
+      if (!s || s.busy || s.node !== null || words === null || words.indexOf(word) === -1) return Promise.resolve();
+      s.fields[kind] = word;
+      emit();
+      return Promise.resolve();
+    }
+
+    async function runSearch() {
+      var s = state.search;
+      if (!s || s.busy || s.node !== null) return;
+      s.busy = true;
+      var reply;
+      try {
+        reply = expect('search', await angx.search('run', {
+          text: s.fields.text, type: s.fields.type, log: s.fields.log, witnessed: s.fields.witnessed,
+        }), validSearchRun);
+      } catch (e) {
+        s.busy = false;
+        state.error = unreachableText(e);
+        emit();
+        return;
+      }
+      s.busy = false;
+      if (state.search !== s) return;
+      if (!reply.ok) {
+        state.error = hideKeys(reply.error);
+        emit();
+        return;
+      }
+      state.error = null;
+      s.result = { rows: reply.rows, bases: reply.bases, places: reply.places };
+      emit();
+    }
+
+    async function openSearchRow(index) {
+      var s = state.search;
+      if (!s || s.busy || s.node !== null || !s.result) return;
+      if (!s.result.rows.some(function (r) { return r.index === index; })) return;
+      s.busy = true;
+      var reply;
+      try {
+        reply = expect('search', await angx.search('open', index), validSearchOpen);
+      } catch (e) {
+        s.busy = false;
+        state.error = unreachableText(e);
+        emit();
+        return;
+      }
+      s.busy = false;
+      if (state.search !== s) return;
+      if (!reply.ok) {
+        state.error = hideKeys(reply.error);
+        emit();
+        return;
+      }
+      state.error = null;
+      s.node = { index: index, name: reply.name, lines: reply.lines, replicable: reply.replicable, note: null };
+      emit();
+    }
+
+    async function searchReplicate() {
+      var s = state.search;
+      if (!s || s.busy || s.node === null || !s.node.replicable) return;
+      s.busy = true;
+      emit();
+      var reply;
+      try {
+        reply = expect('search', await angx.search('replicate', s.node.index), validAnswer);
+      } catch (e) {
+        s.busy = false;
+        state.error = unreachableText(e);
+        emit();
+        return;
+      }
+      s.busy = false;
+      if (state.search !== s || s.node === null) return;
+      if (!reply.ok) {
+        state.error = hideKeys(reply.error);
+        emit();
+        return;
+      }
+      state.error = null;
+      s.node.replicable = false;
+      s.node.note = SEARCH_REPLICATED;
+      emit();
+    }
+
+    // "refresh" on the places tab: the one act that reaches the network, only when pressed (owner decision 1 A). The
+    // places are read again after it.
+    async function refreshPlaces() {
+      if (!idle() || state.tab !== 'places' || state.baseView || state.bases.length === 0) return;
+      if (state.refreshing === true) return;
+      state.error = null;
+      state.refreshing = true;
+      emit();
+      try {
+        var reply = expect('refresh', await angx.replicated('refresh'), validAnswer);
+        if (!reply.ok) state.error = hideKeys(reply.error);
+      } catch (e) {
+        state.error = unreachableText(e);
+      }
+      await readPlaces();
+      state.refreshing = false;
+      emit();
+    }
+
+    async function showPlaces() {
+      await readPlaces();
+      if (!state.places || !state.places.visible) { emit(); return; }
+      state.node = null;
+      state.tab = 'places';
+      state.notice = null;
+      clearOpenError();
+      emit();
+    }
+
+    // ---- the tab "replicated" (step 17.3b.3, D217) ----
+    // Reads what the tab shows. A core that cannot answer leaves the tab out and breaks nothing else.
+    async function readReplicatedView() {
+      try {
+        var reply = expect('replicated', await angx.replicated('view'), validReplicatedView);
+        state.replicated = reply.ok ? reply : null;
+      } catch (e) {
+        state.replicated = null;
+      }
+      if (state.tab === 'replicated' && !state.replicated) state.tab = 'operational';
+    }
+
+    async function showReplicated() {
+      await readReplicatedView();
+      if (!state.replicated) { emit(); return; }
+      state.node = null;
+      state.tab = 'replicated';
+      state.notice = null;
+      clearOpenError();
+      emit();
+    }
+
+    // ---- the tab "designs" (step 17.4c, D223) ----
+    // Rows are numbered by the main process; the window sends row numbers, typed form text and answers, and gets no log
+    // name, no design id and no path. Every reply is checked for its shape first (expect).
+    function validDesignRows(rows, kept) {
+      return Array.isArray(rows) && rows.every(function (r) {
+        return !!r && Number.isInteger(r.index) && typeof r.valid === 'boolean' && isTextOrNull(r.description)
+          && isTextOrNull(r.domain) && typeof r.openToPointers === 'boolean'
+          && (kept ? typeof r.hasFile === 'boolean' && typeof r.pointed === 'boolean'
+            : (r.source === null || isText(r.source)));
+      });
+    }
+    function validDesignsView(r) {
+      if (!r || typeof r.ok !== 'boolean') return false;
+      if (r.ok === false) return isText(r.error);
+      return validDesignRows(r.own, false) && validDesignRows(r.kept, true) && Array.isArray(r.nodes)
+        && r.nodes.every(function (n) { return !!n && Number.isInteger(n.index) && isText(n.description); });
+    }
+    function validDesignsAct(r) {
+      if (!r || typeof r.ok !== 'boolean') return false;
+      if (r.ok === false) return isText(r.error);
+      return (r.canceled === undefined || typeof r.canceled === 'boolean')
+        && (r.exists === undefined || typeof r.exists === 'boolean')
+        && (r.copied === undefined || typeof r.copied === 'boolean') && (r.path === undefined || isText(r.path));
+    }
+
+    function designsOpen() { return state.tab === 'designs' && !!state.designs && showsTabs(state); }
+    function designForm() { return state.designs && state.designs.mode === 'form' ? state.designs.form : null; }
+    // The form that holds the file being chosen: the Post Signal form, or the design form (one is open at a time).
+    function attachOwner() { return state.post || designForm(); }
+
+    // Reads the rows. A reply that says no leaves the rows empty and puts the core's sentence on the red line.
+    async function readDesigns() {
+      var d = state.designs;
+      try {
+        var reply = expect('designs', await angx.designs('view'), validDesignsView);
+        if (reply.ok) {
+          d.own = reply.own; d.kept = reply.kept; d.nodes = reply.nodes;
+          return true;
+        }
+        state.error = hideKeys(reply.error);
+      } catch (e) {
+        state.error = unreachableText(e);
+      }
+      d.own = []; d.kept = []; d.nodes = [];
+      return false;
+    }
+
+    function freshDesigns() {
+      return {
+        own: [], kept: [], nodes: [], mode: 'list', kind: 'own', index: 0, form: null, pointer: null, ask: null,
+        note: null, error: null,
+      };
+    }
+
+    async function showDesigns() {
+      state.designs = freshDesigns();
+      state.error = null;
+      await readDesigns();
+      state.node = null;
+      state.tab = 'designs';
+      state.notice = null;
+      emit();
+    }
+
+    function openDesign(kind, index) {
+      var d = state.designs;
+      if (!designsOpen() || d.mode !== 'list' || (kind !== 'own' && kind !== 'kept')) return Promise.resolve();
+      var row = d[kind][index];
+      if (!row || !row.valid) return Promise.resolve();
+      d.mode = 'detail'; d.kind = kind; d.index = index; d.note = null; d.error = null;
+      emit();
+      return Promise.resolve();
+    }
+
+    function designFormFields(row) {
+      if (!row) return { description: '', domain: DESIGN_DOMAINS[0], open_to_pointers: 'yes', source: '' };
+      return {
+        description: row.description, domain: row.domain, open_to_pointers: row.openToPointers ? 'yes' : 'no',
+        source: typeof row.source === 'string' ? row.source : '',
+      };
+    }
+
+    function openDesignForm(mode) {
+      var d = state.designs;
+      if (!designsOpen() || state.busy) return Promise.resolve();
+      var version = mode === 'version';
+      if (version ? !(d.mode === 'detail' && d.kind === 'own') : d.mode !== 'list') return Promise.resolve();
+      d.form = {
+        index: version ? d.index : null, fields: designFormFields(version ? d.own[d.index] : null),
+        attach: freshAttach(), refusal: null, sending: false,
+      };
+      d.mode = 'form'; d.note = null; d.error = null;
+      emit();
+      return Promise.resolve();
+    }
+
+    // Typing in a box of a design screen: kept, and not drawn again (a redraw would take the caret away).
+    function setDesignField(id, value) {
+      var d = state.designs;
+      if (!d || typeof value !== 'string' || value.length > 2000) return;
+      if (d.mode === 'form' && Object.prototype.hasOwnProperty.call(d.form.fields, id)) {
+        d.form.fields[id] = value;
+        d.form.refusal = null;
+      } else if (d.mode === 'point' && (id === 'node' || id === 'message')) {
+        d.pointer[id] = value;
+        d.error = null;
+      }
+    }
+
+    // The answer to "open to pointers": yes or no, nothing else. The screen is drawn again, so the chosen button shows.
+    function setDesignOpen(value) {
+      var f = designForm();
+      if (!f || f.sending || (value !== 'yes' && value !== 'no')) return Promise.resolve();
+      f.fields.open_to_pointers = value;
+      f.refusal = null;
+      emit();
+      return Promise.resolve();
+    }
+
+    async function submitDesign() {
+      var f = designForm();
+      if (!f || !designReady(f)) return;
+      var d = state.designs;
+      var fields = {
+        index: f.index, description: f.fields.description, domain: f.fields.domain,
+        open_to_pointers: f.fields.open_to_pointers, source: f.fields.source,
+      };
+      if (f.attach.file !== null) {
+        fields.attach = true; // the file is held by the main process; this only says to use it
+        if (f.attach.file.hidden) fields.clean = true;
+      }
+      f.sending = true;
+      f.refusal = null;
+      emit();
+      var reply;
+      try {
+        reply = expect('designs', await angx.designs('save', fields), validDesignsAct);
+      } catch (e) {
+        f.sending = false;
+        f.refusal = hideKeys(unreachableText(e));
+        emit();
+        return;
+      }
+      f.sending = false;
+      if (designForm() !== f) return;
+      if (!reply.ok) {
+        f.refusal = hideKeys(reply.error);
+        emit();
+        return;
+      }
+      var was = f.index === null ? 'The design is ready.' : 'The design has a new version.';
+      d.mode = 'list'; d.form = null; d.note = [{ text: was, tone: 'good' }]; d.error = null;
+      await readDesigns();
+      emit();
+    }
+
+    function cancelDesign() {
+      var d = state.designs;
+      if (!d) return Promise.resolve();
+      if (d.mode === 'form') {
+        if (d.form.sending) return Promise.resolve();
+        letGoOfFile(d.form);
+        d.mode = 'list'; d.form = null;
+      } else if (d.mode === 'point') {
+        d.mode = 'detail'; d.pointer = null; d.error = null;
+      } else {
+        return Promise.resolve();
+      }
+      emit();
+      return Promise.resolve();
+    }
+
+    function openPointerForm() {
+      var d = state.designs;
+      if (!designsOpen() || d.mode !== 'detail' || d.kind !== 'kept') return Promise.resolve();
+      d.pointer = { node: d.nodes.length > 0 ? String(d.nodes[0].index) : '', message: '' };
+      d.mode = 'point'; d.note = null; d.error = null;
+      emit();
+      return Promise.resolve();
+    }
+
+    // The check comes first and writes nothing: the question is asked only when the core would accept the pointer.
+    async function pointerPost() {
+      var d = state.designs;
+      if (!designsOpen() || d.mode !== 'point' || d.nodes.length === 0) return;
+      var node = Number(d.pointer.node);
+      var asked;
+      try {
+        asked = expect('designs', await angx.designs('pointer', 'check', d.index, node, d.pointer.message),
+          validDesignsAct);
+      } catch (e) {
+        d.error = unreachableText(e);
+        emit();
+        return;
+      }
+      if (!asked.ok) d.error = hideKeys(asked.error);
+      else { d.ask = 'post'; d.mode = 'ask'; d.error = null; }
+      emit();
+    }
+
+    async function takeBackAsk() {
+      var d = state.designs;
+      if (!designsOpen() || d.mode !== 'detail' || d.kind !== 'kept') return;
+      var asked;
+      try {
+        asked = expect('designs', await angx.designs('pointer', 'take-back-check', d.index), validDesignsAct);
+      } catch (e) {
+        d.error = unreachableText(e);
+        emit();
+        return;
+      }
+      d.note = null;
+      if (!asked.ok) d.error = hideKeys(asked.error);
+      else { d.ask = 'takeback'; d.mode = 'ask'; d.error = null; }
+      emit();
+    }
+
+    // The answer to the question of a pointer or of a take-back: yes writes, no writes nothing and says so.
+    async function pointerAnswer(yes) {
+      var d = state.designs;
+      if (!designsOpen() || d.mode !== 'ask') return;
+      var posting = d.ask === 'post';
+      var back = function (note, error) {
+        d.mode = 'detail'; d.kind = 'kept'; d.ask = null; d.pointer = null;
+        d.note = note === null ? null : [{ text: note, tone: yes ? 'good' : 'grey' }];
+        d.error = error;
+      };
+      if (yes !== true) {
+        back(posting ? 'No pointer was posted.' : 'No pointer was taken back.', null);
+        emit();
+        return;
+      }
+      var reply;
+      try {
+        reply = expect('designs', posting
+          ? await angx.designs('pointer', 'post', d.index, Number(d.pointer.node), d.pointer.message)
+          : await angx.designs('pointer', 'take-back', d.index), validDesignsAct);
+      } catch (e) {
+        back(null, unreachableText(e));
+        emit();
+        return;
+      }
+      if (!reply.ok) {
+        back(null, hideKeys(reply.error));
+        emit();
+        return;
+      }
+      back(posting ? 'Your pointer is posted.' : 'Your pointer is taken back.', null);
+      await readDesigns();
+      emit();
+    }
+
+    // "save the file": the folder is chosen in a box the main process opens; the line "File:" shows that folder
+    async function saveDesignFile() {
+      var d = state.designs;
+      if (!designsOpen() || d.mode !== 'detail' || d.kind !== 'kept' || !d.kept[d.index].hasFile) return;
+      var reply;
+      try {
+        reply = expect('designs', await angx.designs('save-file', d.index), validDesignsAct);
+      } catch (e) {
+        d.note = null;
+        d.error = unreachableText(e);
+        emit();
+        return;
+      }
+      d.note = null;
+      d.error = null;
+      if (!reply.ok) d.error = hideKeys(reply.error);
+      else if (reply.canceled === true) d.note = null;
+      else if (reply.exists === true) {
+        d.note = [{ text: 'This file is already in that folder. Nothing was changed.', tone: 'grey' }];
+      }
+      else {
+        d.note = [{ text: 'File saved. It matches the file the steward attached.', tone: 'good' },
+          { text: 'File: ' + reply.path, tone: 'grey' },
+          { text: 'The contents of this file were not checked.', tone: 'grey' }];
+      }
+      emit();
+    }
+
+    // "copy design id": only the row goes; the id is copied in the main process and never comes back
+    async function copyDesignId() {
+      var d = state.designs;
+      if (!designsOpen() || d.mode !== 'detail') return;
+      var reply;
+      try {
+        reply = expect('designs', await angx.designs('copy-id', d.kind, d.index), validDesignsAct);
+      } catch (e) {
+        d.error = unreachableText(e);
+        emit();
+        return;
+      }
+      d.error = null;
+      if (!reply.ok) d.error = hideKeys(reply.error);
+      else d.note = reply.copied === true ? [{ text: 'The design ID is copied.', tone: 'good' }]
+        : [{ text: 'The design ID could not be copied. Try again.', tone: 'error' }];
+      emit();
+    }
+
+    // Typing in the box: kept, and not drawn again (a redraw would take the caret away).
+    function setReplicateId(value) {
+      if (typeof value === 'string') state.replicateId = value;
+    }
+
+    // The one act that reaches the network, pressed by the steward and never by itself (owner decision 1 A).
+    // The tab is read
+    // again afterwards, whatever came of it.
+    async function runRefresh() {
+      var reply = null;
+      try {
+        reply = expect('refresh', await angx.replicated('refresh'), validAnswer);
+      } catch (e) {
+        state.error = unreachableText(e);
+      }
+      if (reply !== null && !reply.ok) state.error = hideKeys(reply.error);
+      await readReplicatedView();
+      state.refreshing = false;
+      emit();
+    }
+
+    function readyForReplicated() {
+      return idle() && showsTabs(state) && state.tab === 'replicated' && !!state.replicated
+        && state.refreshing !== true;
+    }
+
+    async function refreshReplicated() {
+      if (!readyForReplicated() || state.replicated.rows.length === 0) return;
+      state.error = null;
+      state.refreshing = true;
+      emit();
+      await runRefresh();
+    }
+
+    // "replicate": the typed id is saved, the row shows at once, and one refresh asks the network for its log.
+    async function replicateNode() {
+      if (!readyForReplicated()) return;
+      state.error = null;
+      state.refreshing = true;
+      emit();
+      var reply;
+      try {
+        reply = expect('replicate', await angx.replicated('replicate', state.replicateId), validAnswer);
+      } catch (e) {
+        state.refreshing = false;
+        state.error = unreachableText(e);
+        emit();
+        return;
+      }
+      if (!reply.ok) {
+        state.refreshing = false;
+        state.error = hideKeys(reply.error);
+        emit();
+        return;
+      }
+      state.replicateId = '';
+      await readReplicatedView();
+      emit();
+      await runRefresh();
+    }
+
+    async function stopReplicating(index) {
+      if (!readyForReplicated()) return;
+      var reply = null;
+      try {
+        reply = expect('stop', await angx.replicated('stop', index), validAnswer);
+      } catch (e) {
+        state.error = unreachableText(e);
+      }
+      if (reply !== null && !reply.ok) state.error = hideKeys(reply.error);
+      else if (reply !== null) state.error = null;
+      await readReplicatedView();
+      emit();
+    }
+
+    // "add to library" asks L-w1 first; "remove from library" asks the question that exists. Nothing
+    // changes before yes.
+    function libraryReplicated(index) {
+      if (!readyForReplicated()) return Promise.resolve();
+      var row = state.replicated.rows.filter(function (r) { return r.index === index; })[0];
+      if (!row || !row.held) return Promise.resolve();
+      state.libraryAsk = { kind: row.inLibrary ? 'remove-replicated' : 'add-replicated', index: index };
+      emit();
+      return Promise.resolve();
+    }
+
+    async function answerReplicatedLibrary(ask) {
+      state.libraryAsk = null;
+      state.libraryWorking = true;
+      state.error = null;
+      emit();
+      var reply = null;
+      try {
+        var adding = ask.kind === 'add-replicated';
+        reply = expect('library', await angx.replicated('library', ask.index, adding), validAnswer);
+      } catch (e) {
+        state.error = unreachableText(e);
+      }
+      if (reply !== null && !reply.ok) state.error = hideKeys(reply.error);
+      await readReplicatedView();
+      state.libraryWorking = false;
+      emit();
+    }
+
+    // ---- the room (step 17.3b.2, D217): read while the check-in waits for its end, and dropped with it ----
+    async function loadRoom(s) {
+      s.room = { offered: false };
+      var reply;
+      try {
+        reply = expect('room', await angx.room('list'), validRoom);
+      } catch (e) {
+        return;
+      }
+      if (!reply.ok || reply.offered !== true) return;
+      if (typeof reply.sentence === 'string') {
+        s.room = { offered: true, sentence: reply.sentence };
+        return;
+      }
+      s.room = {
+        offered: true, baseName: reply.baseName === undefined ? '' : reply.baseName, node: null,
+        rows: (reply.rows || []).map(function (r) {
+          return { index: r.index, name: r.name, line: r.line, replicated: false };
+        }),
+      };
+    }
+
+    // Once, when the command waits for Enter: the check-in is over its questions and the room can be read.
+    async function maybeLoadRoom(s) {
+      var q = s.st && s.st.question;
+      if (s.kind !== 'checkin' || s.stage !== 'running' || !q || q.kind !== 'enter' || s.room !== undefined) return;
+      await loadRoom(s);
+      if (state.session === s) emit();
+    }
+
+    function roomRow(index) {
+      var s = state.session;
+      if (!s || !s.room || s.room.offered !== true || !s.room.rows) return null;
+      return s.room.rows.filter(function (r) { return r.index === index; })[0] || null;
+    }
+
+    async function roomOpen(index) {
+      var s = state.session;
+      if (roomRow(index) === null || s.room.node) return;
+      var reply;
+      try {
+        reply = expect('room', await angx.room('open', index), validRoom);
+      } catch (e) {
+        state.error = unreachableText(e);
+        emit();
+        return;
+      }
+      if (state.session !== s || !s.room) return;
+      if (!reply.ok) state.error = hideKeys(reply.error);
+      else if (reply.node && typeof reply.node === 'object') { state.error = null; s.room.node = reply.node; }
+      else if (typeof reply.sentence === 'string') state.error = reply.sentence;
+      emit();
+    }
+
+    function roomBack() {
+      var s = state.session;
+      if (!s || !s.room || !s.room.node) return Promise.resolve();
+      s.room.node = null;
+      emit();
+      return Promise.resolve();
+    }
+
+    async function roomReplicate(index) {
+      var s = state.session;
+      var row = roomRow(index);
+      if (row === null || row.replicated) return;
+      var reply;
+      try {
+        reply = expect('room', await angx.room('replicate', index), validRoom);
+      } catch (e) {
+        state.error = unreachableText(e);
+        emit();
+        return;
+      }
+      if (state.session !== s) return;
+      if (!reply.ok) state.error = hideKeys(reply.error);
+      else if (reply.done === true) { state.error = null; row.replicated = true; }
+      else if (typeof reply.sentence === 'string') state.error = reply.sentence;
+      emit();
+    }
+
+    // ---- check in, witness and forget (step 17.2, D212) ----
+    function stopPoll() {
+      if (poll !== null) { timers.clearTimeout(poll); poll = null; }
+    }
+
+    function applySession(s, reply) {
+      s.st = { running: reply.running, lines: reply.lines, question: reply.question, done: reply.done };
+      s.stage = reply.done !== null ? 'done' : 'running';
+      // ending the check-in empties the room and keeps nothing (step 17.3b.2)
+      if (s.stage === 'done') s.room = undefined;
+    }
+
+    // While a session runs the screen asks for its state again and again: the base may end a check-in, and the end
+    // shows without a press. It stops with the session.
+    function schedulePoll() {
+      stopPoll();
+      var s = state.session;
+      if (!s || s.stage !== 'running') return;
+      poll = timers.setTimeout(async function () {
+        poll = null;
+        if (state.session !== s || s.stage !== 'running') return;
+        var reply = null;
+        try {
+          reply = expect('sessionState', await angx.sessionState(), validSession);
+        } catch (e) {
+          reply = null;
+        }
+        if (state.session !== s) return;
+        if (reply !== null && reply.ok) {
+          applySession(s, reply);
+          await readSync(); // the base may end a session by itself (step 17.4e)
+          emit();
+          await maybeLoadRoom(s);
+        }
+        schedulePoll();
+      }, POLL_MS);
+    }
+
+    function openSession(kind, fields) {
+      if (!idle() || !state.node || state.post || state.form || state.session) return false;
+      var shown = state.node.node;
+      if (shown.retired === true || shown.logCheck !== 'PASS' || identityDamaged(state.status)) return false;
+      state.notice = null;
+      state.session = { kind: kind, stage: 'form', name: state.node.name, fields: fields, st: null, busy: false };
+      emit();
+      return true;
+    }
+
+    function openCheckIn() {
+      openSession('checkin', { address: '', code: '' });
+      return Promise.resolve();
+    }
+
+    function openWitness() {
+      openSession('witness', { nodeId: '', message: '', address: '', code: '' });
+      return Promise.resolve();
+    }
+
+    // The five line screens (step 17.3b.5, D218): opened from the base view. The first node is chosen to begin with.
+    function openLine(kind) {
+      if (!LINE_HEADERS[kind] || !state.baseView || !idle()) return Promise.resolve();
+      if (ownNodes(state).length === 0) return Promise.resolve();
+      state.notice = null;
+      state.error = null;
+      state.session = {
+        kind: kind, stage: 'form', name: null, fields: { node: '0', address: '', code: '', reason: '' },
+        line: { mode: null, folder: null, folderOk: false, name: null }, st: null, busy: false,
+      };
+      emit();
+      return Promise.resolve();
+    }
+
+    // Q2 and Q3 (D215 (3)): the way of the file for a proposal or an acceptance.
+    function chooseLineMode(mode) {
+      var s = state.session;
+      if (!s || s.stage !== 'form' || (s.kind !== 'propose' && s.kind !== 'accept')) return Promise.resolve();
+      if (mode !== 'make' && mode !== 'send') return Promise.resolve();
+      s.line = { mode: mode, folder: null, folderOk: false, name: null };
+      emit();
+      return Promise.resolve();
+    }
+
+    // "choose folder" (to save the new file in) or "choose file" (to send, or to cosign): the native box opens in the
+    // main process, and the window is told the folder as text or the file's name, never a path.
+    async function chooseLineFile() {
+      var s = state.session;
+      if (!s || s.stage !== 'form' || s.busy) return;
+      var saving = (s.kind === 'propose' || s.kind === 'accept') && s.line.mode === 'make';
+      var opening = s.kind === 'cosign' || ((s.kind === 'propose' || s.kind === 'accept') && s.line.mode === 'send');
+      if (!saving && !opening) return;
+      var reply;
+      try {
+        reply = expect('lineFile', await angx.lineFile(saving ? 'choose-save' : 'choose-open'), validLineFile);
+      } catch (e) {
+        state.error = unreachableText(e);
+        emit();
+        return;
+      }
+      if (state.session !== s) return;
+      if (!reply.ok) {
+        state.error = hideKeys(reply.error);
+        emit();
+        return;
+      }
+      state.error = null;
+      if (reply.canceled === true) { emit(); return; }
+      if (saving && reply.pending === true && isText(reply.folder)) {
+        s.line.folder = reply.folder;
+        s.line.folderOk = false;
+      }
+      if (!saving && isText(reply.name)) s.line.name = reply.name;
+      emit();
+    }
+
+    // The answer to "Save the file in this folder?"
+    async function answerLineFolder(yes) {
+      var s = state.session;
+      if (!s || s.stage !== 'form' || s.line.folder === null || s.line.folderOk === true) return;
+      if (typeof yes !== 'boolean') return;
+      var reply;
+      try {
+        reply = expect('lineFile', await angx.lineFile('answer-save', yes), validLineFile);
+      } catch (e) {
+        state.error = unreachableText(e);
+        emit();
+        return;
+      }
+      if (state.session !== s) return;
+      if (!reply.ok) {
+        state.error = hideKeys(reply.error);
+        emit();
+        return;
+      }
+      state.error = null;
+      if (yes) s.line.folderOk = true; else s.line.folder = null;
+      emit();
+    }
+
+    // Typing in a box: kept, and not drawn again (a redraw would take the caret away).
+    function setSessionField(id, value) {
+      var s = state.session;
+      if (!s || s.stage !== 'form' || typeof value !== 'string') return;
+      if (!Object.prototype.hasOwnProperty.call(s.fields, id)) return;
+      s.fields[id] = value;
+    }
+
+    // Starts the command: "check in", or "real" and "not real" (the word is the core's: real or not-real).
+    async function sessionGo(word) {
+      var s = state.session;
+      if (!s || s.stage !== 'form' || s.busy) return;
+      var fields = {};
+      if (LINE_HEADERS[s.kind]) {
+        // a line flow: the node is the one chosen, by its log name, which stays here (D50)
+        var chosen = ownNodes(state)[Number(s.fields.node)];
+        if (!chosen || !lineGoEnabled(s)) return;
+        fields = { name: chosen.name, address: s.fields.address, code: s.fields.code };
+        if (s.kind === 'propose' || s.kind === 'accept') fields.mode = s.line.mode;
+        if (s.kind === 'withdraw' || s.kind === 'cut') fields.reason = s.fields.reason;
+      }
+      if (s.kind === 'checkin') fields = { name: s.name, address: s.fields.address, code: s.fields.code };
+      if (s.kind === 'witness') {
+        if (word !== 'real' && word !== 'not-real') return;
+        fields = {
+          name: s.name, nodeId: s.fields.nodeId, word: word, message: s.fields.message,
+          address: s.fields.address, code: s.fields.code,
+        };
+      }
+      s.busy = true;
+      var reply;
+      try {
+        reply = expect('startSession', await angx.startSession(s.kind, fields), validSession);
+      } catch (e) {
+        s.busy = false;
+        state.error = unreachableText(e);
+        if (s.kind === 'forget') state.session = null; // it has no form to stay on
+        emit();
+        return;
+      }
+      s.busy = false;
+      if (state.session !== s) return;
+      if (!reply.ok) {
+        state.error = hideKeys(reply.error);
+        if (s.kind === 'forget') state.session = null;
+        emit();
+        return;
+      }
+      state.error = null;
+      applySession(s, reply);
+      await readSync(); // the session stopped sync (step 17.4e): the line says so
+      emit();
+      await maybeLoadRoom(s);
+      schedulePoll();
+    }
+
+    // "forget" on the places tab: the command line's own two questions, for every slip.
+    function forgetSlips() {
+      if (!idle() || state.tab !== 'places' || !state.places) return Promise.resolve();
+      if (state.places.slips.length === 0) return Promise.resolve();
+      state.notice = null;
+      state.session = { kind: 'forget', stage: 'form', name: null, fields: {}, st: null, busy: false };
+      return sessionGo();
+    }
+
+    // One answer to the waiting question: yes, no, see <number>, a number or an empty line. Nothing else is sent.
+    async function answerSession(answer) {
+      var s = state.session;
+      if (!s || s.stage !== 'running' || !s.st || s.st.question === null || s.answering) return;
+      s.answering = true;
+      stopPoll();
+      var reply;
+      try {
+        reply = expect('answerSession', await angx.answerSession(answer), validSession);
+      } catch (e) {
+        s.answering = false;
+        state.error = unreachableText(e);
+        emit();
+        schedulePoll();
+        return;
+      }
+      s.answering = false;
+      if (state.session !== s) return;
+      if (!reply.ok) {
+        state.error = hideKeys(reply.error);
+        emit();
+        schedulePoll();
+        return;
+      }
+      state.error = null;
+      applySession(s, reply);
+      await readSync(); // sync starts again when the session ends (step 17.4e)
+      emit();
+      await maybeLoadRoom(s);
+      schedulePoll();
+    }
+
+    // Leaves the session screen and reads the places again (a check-in may have added a slip or a copy).
+    async function closeSession() {
+      stopPoll();
+      state.session = null;
+      state.error = null;
+      await readPlaces();
+      // a line flow may have changed what the base view says: it is read again (step 17.3b.5)
+      if (state.baseView) {
+        try {
+          var again = expect('bases', await angx.bases('open', state.baseView.index), validLinesReply);
+          if (again.ok) {
+            state.baseView = {
+              index: state.baseView.index, name: again.name === undefined ? '' : again.name, lines: again.lines,
+            };
+          }
+        } catch (e) { /* the view that was there stays */ }
+      }
+      emit();
+    }
+
+    // "cancel": on the form, back; while a command runs, it is ended first.
+    async function cancelSession() {
+      var s = state.session;
+      if (!s) return;
+      if (s.stage === 'running') {
+        stopPoll();
+        try { await angx.endSession(); } catch (e) { /* the screen is left anyway */ }
+        await readSync(); // sync starts again when the session ends (step 17.4e)
+      }
+      if (state.session !== s) return;
+      if (s.kind === 'forget') {
+        await closeSession();
+        return;
+      }
+      // a folder or file chosen for a line flow that did not start is let go in the main process (step 17.3b.5)
+      if (s.stage === 'form' && s.line && (s.line.folder !== null || s.line.name !== null)) {
+        try { await angx.lineFile('drop'); } catch (e) { /* nothing is held in the window */ }
+      }
+      stopPoll();
+      state.session = null;
+      state.error = null;
+      emit();
+      if (s.stage === 'running') await readPlaces();
+      if (s.stage === 'running') emit();
+    }
+
+    // "copy node id": the whole id of the node on screen is copied for a witness; the green note appears only when the
+    // copy worked. The id is held in the state, never in the view.
+    async function copyNodeId() {
+      if (!idle() || !state.node) return;
+      var worked = false;
+      try {
+        var reply = expect('copyNodeId', await angx.copyNodeId(state.node.name), validCopied);
+        worked = reply.ok && reply.copied === true;
+        if (!reply.ok) {
+          state.error = hideKeys(reply.error);
+          state.notice = null;
+          emit();
+          return;
+        }
+      } catch (e) {
+        worked = false;
+      }
+      state.error = worked ? null : ID_COPY_FAILED;
+      state.notice = worked ? NOTE_ID_COPIED : null;
+      emit();
+    }
+
+    function dismissBlock() {
+      if (!state.block) return Promise.resolve();
+      state.block = null;
+      emit();
+      return Promise.resolve();
+    }
+
+    return {
+      get state() { return state; },
+      start: load,
+      checkAgain: checkAgain,
+      chooseFolder: chooseFolder,
+      useDefaultFolder: useDefaultFolder,
+      selectClientType: selectClientType,
+      selectTab: selectTab,
+      openNode: openNode,
+      backToList: backToList,
+      openRegister: openRegister,
+      setRegisterField: setRegisterField,
+      setBuiltFromShape: setBuiltFromShape,
+      setRegisterLibrary: setRegisterLibrary,
+      switchLibrary: switchLibrary,
+      libraryNode: libraryNode,
+      libraryYes: libraryYes,
+      libraryNo: libraryNo,
+      setReplicateId: setReplicateId,
+      replicateNode: replicateNode,
+      refreshReplicated: refreshReplicated,
+      stopReplicating: stopReplicating,
+      libraryReplicated: libraryReplicated,
+      openDesign: openDesign,
+      openDesignForm: openDesignForm,
+      setDesignField: setDesignField,
+      setDesignOpen: setDesignOpen,
+      submitDesign: submitDesign,
+      cancelDesign: cancelDesign,
+      openPointerForm: openPointerForm,
+      pointerPost: pointerPost,
+      takeBackAsk: takeBackAsk,
+      pointerAnswer: pointerAnswer,
+      saveDesignFile: saveDesignFile,
+      copyDesignId: copyDesignId,
+      roomOpen: roomOpen,
+      roomReplicate: roomReplicate,
+      roomBack: roomBack,
+      copyLibraryKey: copyLibraryKey,
+      cancelRegister: cancelRegister,
+      submitRegister: submitRegister,
+      openPostSignal: openPostSignal,
+      setSignalType: setSignalType,
+      setSignalMessage: setSignalMessage,
+      setSuccessor: setSuccessor,
+      submitPostSignal: submitPostSignal,
+      cancelPostSignal: cancelPostSignal,
+      openCheckIn: openCheckIn,
+      openWitness: openWitness,
+      openBase: openBase,
+      setSearchField: setSearchField,
+      searchChoose: searchChoose,
+      runSearch: runSearch,
+      openSearchRow: openSearchRow,
+      searchReplicate: searchReplicate,
+      refreshPlaces: refreshPlaces,
+      openLine: openLine,
+      chooseLineMode: chooseLineMode,
+      chooseLineFile: chooseLineFile,
+      answerLineFolder: answerLineFolder,
+      setSessionField: setSessionField,
+      sessionGo: sessionGo,
+      answerSession: answerSession,
+      cancelSession: cancelSession,
+      forgetSlips: forgetSlips,
+      copyNodeId: copyNodeId,
+      chooseAttachment: chooseAttachment,
+      answerAttachmentClean: answerAttachmentClean,
+      dropAttachment: dropAttachment,
+      exportBackup: exportBackup,
+      importBackup: importBackup,
+      pickYes: pickYes,
+      pickNo: pickNo,
+      dismissBlock: dismissBlock,
+      createIdentity: createIdentity,
+      startBaseSetup: startBaseSetup,
+      baseSetupNetwork: baseSetupNetwork,
+      privacyOpen: privacyOpen,
+      privacyBack: privacyBack,
+      privacyContinue: privacyContinue,
+      syncPause: syncPause,
+      syncResume: syncResume,
+      setBaseField: setBaseField,
+      baseSetupNext: baseSetupNext,
+      baseSetupCreate: baseSetupCreate,
+      restoreBaseFolder: restoreBaseFolder,
+      enterBase: enterBase,
+      baseCall: baseCall,
+      retireAnswer: retireAnswer,
+      baseTick: baseTick,
+      confirmSeedWritten: confirmSeedWritten,
+      setSeedTyped: setSeedTyped,
+      setSeedGroup: setSeedGroup,
+      checkSeedTyped: checkSeedTyped,
+      showSeedAgain: showSeedAgain,
+    };
+  }
+
+  window.angxScreens = { viewFor: viewFor, createController: createController, groupHex: groupHex };
+})(window);

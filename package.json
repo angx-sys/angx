@@ -1,0 +1,35 @@
+{
+  "name": "angx-client",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Client for ANGX (angeliaX). Built with AI assistance, not independently audited.",
+  "main": "app/start.js",
+  "scripts": {
+    "app": "electron ."
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@hyperswarm/secret-stream": "6.9.2",
+    "corestore": "7.15.0",
+    "hyperbee": "2.27.3",
+    "hyperblobs": "2.12.1",
+    "hypercore": "11.39.0",
+    "hyperdht": "6.34.1",
+    "hyperdrive": "13.3.4",
+    "hyperswarm": "4.17.2",
+    "rabin-native": "2.0.0",
+    "sodium-universal": "5.0.1",
+    "udx-native": "1.21.3"
+  },
+  "bin": {
+    "angx": "bin/angx.js"
+  },
+  "devDependencies": {
+    "electron": "44.11.6",
+    "eslint": "10.12.0",
+    "eslint-plugin-security": "4.2.0"
+  }
+}

@@ -1,0 +1,8 @@
+node_modules/
+*.seed
+.angx-data/
+.angx/
+seed
+corestore/
+*.angx
+sync.json
