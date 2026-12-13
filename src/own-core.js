@@ -1,6 +1,6 @@
-// Opens a core the client WRITES: a log named by `name`, whose key comes from this client's own seed. Step 16.4 (D199;
-// D161 (3), probe P5 of ~/angx/review/15.0-S4-probe.cjs, checked again by ~/angx/review/16.4-probe-allowfork.cjs): by
-// default Hypercore takes any higher fork that a peer shows for a key, and the key's real owner took a second holder's
+// Opens a core the client WRITES: a log named by `name`, whose key comes from this client's own seed. Step 16.4 (;
+//, probe P5 of ~/angx/review/15.0-S4-probe.cjs, checked again by ~/angx/review/16.4-probe-allowfork.cjs): by
+// default Hypercore takes any higher fork that a peer shows for a key, and the key's real user took a second holder's
 // version of its own log. With `allowFork: false` the replicator never asks for or applies a higher fork (hypercore
 // lib/replicator.js 2409 to 2410 and 2983 to 2985), so a core the client writes stays on the client's own version, and
 // the client can still append to it. Corestore passes the option to the core it opens (corestore index.js 742); the

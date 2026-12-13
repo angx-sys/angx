@@ -36,7 +36,7 @@ Your node's log can be fetched over the internet only while your own client is s
 
 ANGX is a working prototype, so far run only on Linux, and the base only on a laptop, not yet on a small device in a real space.
 
-You need Node 24 or newer.
+You need Node 24 or newer. Install Node 24 first. With nvm: nvm install 24.
 
 ```
 git clone https://github.com/angx-sys/angx.git
@@ -48,7 +48,7 @@ sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
 npm run app
 ```
 
-Try it with an empty folder, not your real work: press "choose folder" at the bottom of the window, pick an empty folder, confirm it, and the client offers you a new identity there. To start over, choose another empty folder; the old one is left as it was.
+Try it with an empty folder, not your real work: press "choose folder" at the bottom of the window, pick an empty folder, confirm it, and the client offers you a new identity there. To start over, choose another empty folder; the old one is left as it was. Two copies of the client on one machine use the same data folder. Start one at a time.
 
 Sync starts once your folder holds an identity and you have accepted the privacy notice; while it runs, your internet address is visible to the machines it contacts, so press "pause" at the bottom if you only want to look around.
 

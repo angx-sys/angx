@@ -6,9 +6,9 @@ import path from 'node:path';
 import { blockFromBytes, verifyEntries } from './log.js';
 import { makeProof, noteFork, readForkFolder } from './fork-proof.js';
 
-// The node logs a client keeps from the rooms it has left a copy in (step 15A.2, D185 S1 B): the logs of a base's hall
+// The node logs a client keeps from the rooms it has left a copy in (step 15A.2 S1 B): the logs of a base's hall
 // and of the witnesses behind them, public logs only. One file for each log in held/ inside the data folder, whole and
-// owner-only: { "blocks": [<hex of each block>] }. Local only: never served to anyone; since step 17.3b.1
+// user-only: { "blocks": [<hex of each block>] }. Local only: never served to anyone; since step 17.3b.1
 // it goes into a backup (`copyHeld`) and is refreshed by key (src/hall-refresh.js); it is also rebuilt from
 // the next check-in. Nothing here is trusted as it lies on disk: a log is checked again (every entry
 // against the node's own key) when it is saved and when it is read, and a file that does not check is as
@@ -51,7 +51,7 @@ export function saveHeldLogs(dir, logs) {
     if (text.length > MAX_FILE_BYTES) continue;
     const have = readOne(dir, id);
     if (have !== null) {
-      // step 16.4 (D199): a log that differs from the held one at a number the client holds is a fork, whatever its
+      // step 16.4: a log that differs from the held one at a number the client holds is a fork, whatever its
       // length: the held copy stays (first seen) and the two entries are kept as a proof
       const proof = makeProof(id, have, blocks);
       if (proof !== null) {
@@ -70,8 +70,8 @@ export function saveHeldLogs(dir, logs) {
   return forks === 0 ? { kept } : { kept, forks };
 }
 
-// The proofs of forks noted so far (step 16.4, D199): a Map of log id -> proof, each one checked again now. Files in
-// held/forks/, owner-only (src/fork-proof.js).
+// The proofs of forks noted so far (step 16.4): a Map of log id -> proof, each one checked again now. Files in
+// held/forks/, user-only (src/fork-proof.js).
 const forksFolder = (dir) => path.join(folderOf(dir), 'forks');
 export function readForks(dir) {
   return readForkFolder(forksFolder(dir));
@@ -90,16 +90,16 @@ export function readHeldLogs(dir) {
   return found;
 }
 
-// The identity and collection logs of the bases a client has visited (step 15A.3a, finding 28 of the owner's run): the
+// The identity and collection logs of the bases a client has visited (step 15A.3a, finding 28 of the user's run): the
 // home hall question compares the halls of every base where a copy was left, and the other bases' halls are not
 // reachable from the base being visited. Public logs only, local only, one file for each base in held/bases/, whole and
-// owner-only: { "identity": [<hex>], "collection": [<hex>] }. Nothing here is trusted as it lies on disk: the identity
+// user-only: { "identity": [<hex>], "collection": [<hex>] }. Nothing here is trusted as it lies on disk: the identity
 // entry must check against the Base ID and the collection log against the id that entry names, when saved and when
 // read; a file that does not check is as if it were not there. A shorter collection log never replaces a longer one.
 const BASES_DIR = 'bases';
 const baseFileOf = (dir, baseId) => path.join(folderOf(dir), BASES_DIR, `${baseId}.json`);
 
-// Step 16.3 (D196; owner decision 2 A of 2026-11-21): the partner log is kept too, when the caller has it, because
+// Step 16.3 (; user decision 2 A of 2026-11-21): the partner log is kept too, when the caller has it, because
 // the walk reads the lines in it; it is checked against the partners id the identity entry names. A file saved
 // without one reads back with an empty partner log, and a later save without one keeps what was kept. A shorter
 // partner log never replaces a longer one.
@@ -135,7 +135,7 @@ export function readHeldBase(dir, baseId) {
 }
 
 // The time each base last answered (milliseconds by this client's own clock), one file: held/heard.json,
-// owner-only, { "<Base ID>": <milliseconds> }. It is only a note for "last heard from"; nothing is decided from
+// user-only, { "<Base ID>": <milliseconds> }. It is only a note for "last heard from"; nothing is decided from
 // it. A file that cannot be read is no times at all, and an entry that is not a Base ID with a whole number of
 // milliseconds is left out.
 const HEARD_FILE = 'heard.json';
@@ -163,7 +163,7 @@ function writeHeard(dir, baseId, now) {
   renameSync(temporary, file);
 }
 
-// Copies what `fromDir` keeps into `toDir`, for a backup and its restore (step 17.3b.1, D216): the node logs, the bases
+// Copies what `fromDir` keeps into `toDir`, for a backup and its restore (step 17.3b.1): the node logs, the bases
 // with their partner logs, the proofs of forks and the times answered. Each thing is read from `fromDir` through the
 // reader that checks it again (a damaged file, or a log kept under another log's name, is as if it were not there) and
 // is saved into `toDir` through the saver that checks it again and keeps the longer copy and the first version seen.
@@ -223,7 +223,7 @@ export function saveHeldBase(
   });
   if (text.length > MAX_FILE_BYTES) return { kept: false };
   if (answered) writeHeard(dir, baseId, now);
-  // step 16.4 (D199): a fork in any of the three logs keeps the whole held copy (first seen) and notes a proof for
+  // step 16.4: a fork in any of the three logs keeps the whole held copy (first seen) and notes a proof for
   // each log that forked; a base that only grew is no fork
   if (have !== null) {
     const forked = [

@@ -7,7 +7,7 @@ import Corestore from 'corestore';
 import { blockFromBytes, verifyEntries } from './log.js';
 import { logKeyFromNodeId } from './derivation.js';
 
-// The room's store (step 15.7; D163 (4), D165 (7), D172 (1) (2); ENTRY-FORMAT 14.4 and 15.6). Each copy is its own
+// The room's store (step 15.7; (2); ENTRY-FORMAT 14.4 and 15.6). Each copy is its own
 // small store in its own folder `room/<node id>/`, holding the node log and the witness and design logs that came with
 // it. A small file in the folder, `holds.json`, lists the other ids it holds; the room keeps an in-memory map from
 // those ids to folders. A copy whose check fails has its folder removed here, by the code, after its real path is
@@ -18,7 +18,7 @@ export const DEFAULT_MAX_BYTES = 2 * 1024 * 1024 * 1024;
 export const DEFAULT_MAX_COPIES = 5000;
 export const DEFAULT_NEW_PER_HOUR = 600;
 // measured by probe (~/angx/review/15.7-probe-store.txt): an empty store is 58 KB and each entry costs about 0.5 KB on
-// top of its own bytes; 80 KB and 600 bytes are the owner's numbers (D172 (1))
+// top of its own bytes; 80 KB and 600 bytes are the user's numbers 
 export const FOLDER_COST = 80000;
 export const ENTRY_COST = 600;
 
@@ -51,7 +51,7 @@ export function readRoomLimits(baseDir, fallback = { max_bytes: DEFAULT_MAX_BYTE
 
 // True when room-limits.json is there but cannot be used (damaged, not whole numbers, or unreadable). A missing
 // file is not damaged: it is the normal first start. The room refuses new copies while this is true (step 15.8c,
-// D177 (7)), because the defaults would raise a cap the steward had lowered.
+//), because the defaults would raise a cap the steward had lowered.
 export function roomLimitsDamaged(baseDir) {
   let text;
   try {
@@ -335,7 +335,7 @@ export class RoomStore {
     return folders;
   }
 
-  // Step 15.7b (D174): take the blocks from `start` to `length` of a log that the base's replicator has already fetched
+  // Step 15.7b: take the blocks from `start` to `length` of a log that the base's replicator has already fetched
   // and checked (`source`, a core of the replicator's own store) into every folder that holds the log, by a local copy
   // between the two stores (no network). Hypercore checks the blocks again against the log's key. true if some folder
   // now holds the log up to `length`; a folder that could not be brought up to it is left as it was.
@@ -375,7 +375,7 @@ export class RoomStore {
       } catch {
         // the folder stays as it was
       } finally {
-        clearTimeout(timer); // D177 (12): no timer is left running, and a range that ran out of time stops pulling
+        clearTimeout(timer); //: no timer is left running, and a range that ran out of time stops pulling
         ranged?.destroy?.();
         one?.destroy();
         two?.destroy();

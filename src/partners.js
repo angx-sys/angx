@@ -10,15 +10,15 @@ import {
   buildFactsForWrite, blockHash, citationOf,
 } from './partners-facts.js';
 
-// The partner writers (step 15.4; D169; ENTRY-FORMAT 16.2 to 16.8). Two sides, because two keys are involved:
+// The partner writers (step 15.4;; ENTRY-FORMAT 16.2 to 16.8). Two sides, because two keys are involved:
 //   the PEER'S side (a steward's client; nothing is written into any log): makeProposal, signAcceptance,
 //     signWithdrawal, signCut. A peer signs with his own node key before the base writes (src/line-proof.js).
 //   the BASE'S side (the base device, with the base's own partners key): writeAccepted, writeJoined, writeWithdrawn,
 //     writeCut. Each checks what it is handed, asks the rules model about the entry (src/partners-facts.js; rule 27),
 //     and appends one entry or writes nothing.
-// Nothing here shows a trust indicator (D38, Safety 6) and no date or clock judges anything (C-5): "now" is a session
+// Nothing here shows a trust indicator (Safety 6) and no date or clock judges anything (C-5): "now" is a session
 // the caller names, and the base's own word (`collection_length`, `collection_head`) is read from its own collection
-// log. The sentences are W1 to W24 of D169, approved by the owner. A refusal whose code is not in the table
+// log. The sentences are W1 to W24 of, approved by the user. A refusal whose code is not in the table
 // below carries its code as its message.
 
 export const MAX_BASE_LOG_ENTRIES = 20000;
@@ -37,7 +37,7 @@ const W = {
   W8: `You have not left a copy at the proposer's base.${N}`,
   W9: `This proposal was already accepted.${N}`,
   W10: `An acceptance needs a receipt from the base. You get one when both nodes are checked in together.${N}`,
-  W11: `Only someone who signed this line can withdraw it.${N}`, // D214 (8), owner 2026-11-29: any of the four signers
+  W11: `Only someone who signed this line can withdraw it.${N}`, //, user 2026-11-29: any of the four signers
   W12: `This line does not stand.${N}`,
   W14: 'reason: cannot be empty',
   W15: `You must be one of the two who said "not real".${N}`,
@@ -50,7 +50,7 @@ const W = {
   W21: `This base does not hold a log it needs to check this.${N}`,
   W22: `This base is retired and takes no new line.${N}`,
   W23: `This base's partner log is full.${N}`,
-  // D190 (owner 2026-11-19): a proposal that names an older line than the newest, and one that names no line at all
+  //: a proposal that names an older line than the newest, and one that names no line at all
   R1: 'This proposal does not name the latest line between these two bases. '
     + `Ask the proposer to check in at their home base, then make it again.${N}`,
   R2: `This proposal names something that is not a line between these two bases.${N}`,
@@ -58,9 +58,9 @@ const W = {
   G2: `You have not left a copy at this base.${N}`,
   G3: `A line needs two different bases.${N}`,
   G4: `This base's own logs do not match each other.${N}`,
-  // D213 (5), row 19 of the owner's wording table (2026-11-26): a second peer's client refuses its own seed's proposal
+  //, row 19 of the user's wording table (2026-11-26): a second peer's client refuses its own seed's proposal
   S19: `You cannot sign as the second peer for a proposal from your own node.${N}`,
-  // U12 (D214, owner 2026-11-26): the same node twice on one side, or one side with no second peer
+  // U12 (user 2026-11-26): the same node twice on one side, or one side with no second peer
   S12: `A line needs two different peers on each side.${N}`,
 };
 export const SENTENCES = Object.freeze(W);
@@ -76,7 +76,7 @@ const SENTENCE_OF = {
   'one-steward': W.W18, 'evidence-used': W.W19, 'after-retirement': W.W22,
   'replaces-not-newest': W.R1, 'replaces-not-a-line': W.R2,
   'cited-not-in-hall': W.G1, 'cites-not-two': W.G1, 'no-copy': W.G2, 'same-base': W.G3, 'collection-word-wrong': W.G4,
-  // U10 to U12 (D214, owner 2026-11-26): the model's codes for the second peers
+  // U10 to U12 (user 2026-11-26): the model's codes for the second peers
   'second-home-not-base': W.W5, 'second-not-sitting-in-home-hall': W.W5, 'second-not-checked-in': W.W6,
   'second-same-node': W.S12, 'second-peer-missing': W.S12,
 };
@@ -131,7 +131,7 @@ function checkedReason(reason, { required }) {
 
 // ---------- the peer's side ----------
 
-// D190: the citation of the acceptance of the newest earlier line between the two bases, in
+//: the citation of the acceptance of the newest earlier line between the two bases, in
 // whichever base's partner log it was written, or undefined when there is none. Taken from a model
 // of its own, so the one the proposal is judged in is not built before the proposal is added.
 function replacedLine(held, fromBase, toBase) {
@@ -146,16 +146,16 @@ function replacedLine(held, fromBase, toBase) {
   return undefined;
 }
 
-// A signed proposal. Nothing is written: a proposal is nothing until a peer of the receiving base accepts it (D165).
+// A signed proposal. Nothing is written: a proposal is nothing until a peer of the receiving base accepts it.
 // `held` is what this client holds (the node logs of its own data folder, both bases' collection logs, its check-ins).
 export function makeProposal({
   held, seedHex, proposerNodeId, ownNodeIds, fromBase, toBase, cited, ownCited, proposerHome, proposerReal, session,
 }) {
   const m = buildFacts(held);
   const targets = cited.map((c) => m.entryOfCitation(c)?.block.body.target_node_id ?? null);
-  // D136 S2: only this client knows which nodes share its seed
+  // S2: only this client knows which nodes share its seed
   if (targets.some((t) => ownNodeIds.includes(t))) refuse('cites-own-node');
-  // D168 (NOTE 2): his own data folder holds a valid "real" on one of the two cited nodes, still his latest word on it
+  //: his own data folder holds a valid "real" on one of the two cited nodes, still his latest word on it
   const real = m.entryOfCitation(proposerReal)?.block;
   const ownLog = (held.nodes ?? []).find((blocks) => blocks[0]?.body?.node_id === proposerNodeId) ?? [];
   const latest = real === undefined ? undefined : ownLog.filter((b) => b.body.type === 'witness'
@@ -164,7 +164,7 @@ export function makeProposal({
     && real.body.word === 'real' && targets.includes(real.body.observed_node_id) && real.body.receipt_id !== undefined
     && checkWitnessProofs(real.body).ok && latest === real;
   if (!valid) refuse('proposer-no-real');
-  // D190 (OWNER DECISION 31b, A2): a proposal that remakes a line names the acceptance of the earlier
+  //: a proposal that remakes a line names the acceptance of the earlier
   // line, the newest of this pair of bases (the model says which), so it is a proposal of its own;
   // the first proposal of a pair names none
   const replaces = replacedLine(held, fromBase, toBase);
@@ -174,7 +174,7 @@ export function makeProposal({
     after: [m.ref(proposerHome)].filter((x) => x > 0),
     ...(replaces === undefined ? {} : { replaces: m.ref(replaces) }),
   });
-  // D213 (1): the first peer's proposal waits for its second peer, so that one missing part is no refusal here; the
+  //: the first peer's proposal waits for its second peer, so that one missing part is no refusal here; the
   // base's writer judges the whole (writeAccepted)
   const verdict = m.model.judgment(seq);
   const failedNow = verdict.failed.filter((code) => code !== 'second-peer-missing');
@@ -189,8 +189,8 @@ export function makeProposal({
 }
 
 // The accepter's signature over a proposal he was shown. His own client checks what only it can know: the proposal is
-// not from one of his own nodes (D136 S1), and he left a copy at the proposer's base (D165 OD1b). No check of his own
-// "real" exists (D168, parked).
+// not from one of his own nodes (S1), and he left a copy at the proposer's base (OD1b). No check of his own
+// "real" exists (parked).
 export function signAcceptance({
   seedHex, accepterNodeId, ownNodeIds, toBase, proposal, accepterHome, receipt, slip, copiesLeft,
 }) {
@@ -214,9 +214,9 @@ export function signAcceptance({
   return { ...fields, accepter_sig: signLine(seedHex, LINE_LABELS.accept, body) };
 }
 
-// D213 (1), S9: the second peer of the proposer's base countersigns the first peer's finished proposal, checked in at
+//, S9: the second peer of the proposer's base countersigns the first peer's finished proposal, checked in at
 // the proposer's base (`slip` is that base's slip for this node). His own client checks what only it can know: the
-// proposal is not from one of his own nodes (D206 owner answer 2). Nothing is written; the proposal travels as a file.
+// proposal is not from one of his own nodes (user answer 2). Nothing is written; the proposal travels as a file.
 export function signProposalSecond({ seedHex, secondNodeId, ownNodeIds, toBase, proposal, secondHome, slip }) {
   if (ownNodeIds.includes(proposal.proposer_node_id)) refuse('same-steward', W.S19);
   if (!checkSlip(slip, proposal.from_base_id) || slip.body.node_id !== secondNodeId) refuse('second-not-checked-in');
@@ -261,7 +261,7 @@ export function signWithdrawal({ seedHex, byNodeId, line, byHome, reason }) {
 
 export function signCut({ seedHex, byNodeId, ownNodeIds, line, byHome, reason, evidence1, evidence2, reach }) {
   const text = checkedReason(reason, { required: true });
-  // D136 S4: only the cutter's own client can know that both witnesses are his own nodes
+  // S4: only the cutter's own client can know that both witnesses are his own nodes
   const witnessOf = (c) => c.split(':')[0];
   if (ownNodeIds.includes(witnessOf(evidence1)) && ownNodeIds.includes(witnessOf(evidence2))) refuse('one-steward');
   const fields = {
@@ -319,7 +319,7 @@ async function append(base, mine, partnersId, entry) {
   return { citation: citationOf(partnersId, blocks.length - 1, blocks.at(-1)), entry: blocks.at(-1).body };
 }
 
-// D167 F2: the ending of the latest earlier line between the same two bases, that no later line has cited yet
+// F2: the ending of the latest earlier line between the same two bases, that no later line has cited yet
 function endedFor(heldAll, fromBase, toBase) {
   const lines = new Set();
   const consumed = new Set();
@@ -347,7 +347,7 @@ function endedFor(heldAll, fromBase, toBase) {
 export async function writeAccepted(base, held, { proposal, acceptance, limits }) {
   const { heldAll, mine, word, retired, partnersId } = await prepare(base, held);
   if (retired) refuse('retired', W.W22);
-  // the base's own fields come AFTER what the client sent, so nothing a client sends can replace them (D177 (2))
+  // the base's own fields come AFTER what the client sent, so nothing a client sends can replace them 
   const entry = {
     ...proposal, ...acceptance, ...word, type: 'partner', action: 'accepted', base_id: base.baseId, ts: nowTs(),
   };
@@ -365,7 +365,7 @@ export async function writeAccepted(base, held, { proposal, acceptance, limits }
   return append(base, mine, partnersId, entry);
 }
 
-// `joined`: the proposer's own base points at the line the other base wrote (D165 OD1). It has no effect on who counts.
+// `joined`: the proposer's own base points at the line the other base wrote (OD1). It has no effect on who counts.
 export async function writeJoined(base, held, { line, limits }) {
   const { heldAll, mine, retired, partnersId } = await prepare(base, held);
   if (retired) refuse('retired', W.W22);
@@ -382,7 +382,7 @@ export async function writeJoined(base, held, { line, limits }) {
 
 async function writeEnding(base, held, { signed, session, limits }, action, extraCitations) {
   const { heldAll, mine, word, partnersId } = await prepare(base, held);
-  // the base's own fields come AFTER what the client sent, so nothing a client sends can replace them (D177 (2))
+  // the base's own fields come AFTER what the client sent, so nothing a client sends can replace them 
   const entry = { ...signed, ...word, type: 'partner', action, base_id: base.baseId, ts: nowTs() };
   checkRoom(mine, entry, limits);
   const before = buildFacts(heldAll);

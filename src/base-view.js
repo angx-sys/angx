@@ -3,7 +3,7 @@ import {
 } from './answer-lines.js';
 import { plain } from './query.js';
 
-// The lines that say what this device knows about one base (step 17.3b.4, D218): `show base` of the command line and
+// The lines that say what this device knows about one base (step 17.3b.4): `show base` of the command line and
 // the base view of the client both print exactly these, so that both use the same words (WORDING.md rule 6). It is a
 // pure
 // reading of what was already checked: it writes nothing, reads nothing from disk and counts nothing itself.
@@ -17,13 +17,13 @@ export function baseViewLines({ view, id, answer, now }) {
   if (answer.reached && answer.via.length >= 2) {
     lines.push(waySentence(answer.via.map((b) => plain(view.baseName(b)))));
   }
-  // finding 8 (D213 (3)): the base the steward said "not real" about is no longer a place the view starts from
+  // finding 8: the base the steward said "not real" about is no longer a place the view starts from
   if (answer.notAStart) lines.push(NOT_A_START);
   for (const w of answer.words) {
     lines.push(wordLine({ about: 'base', word: w.word, by: plain(view.nodeName(w.witness)), steps: w.steps }));
   }
   if (answer.warnings.some((w) => w.type === 'evidence')) lines.push(CUT_WARNING);
-  // step 16.4 (D199), Q14: a fork seen in the identity, hall or partner log of this base
+  // step 16.4, Q14: a fork seen in the identity, hall or partner log of this base
   const held = view.held.bases.find((b) => b.id === id);
   if ([id, held?.collectionId, held?.partnersId].some((x) => x !== undefined && view.forks.has(x))) {
     lines.push(FORK_BASE);

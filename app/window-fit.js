@@ -1,11 +1,11 @@
 import path from 'node:path';
 import { appDir, webPreferences, onWillNavigate, windowOpenHandler } from './window-options.js';
 
-// Step 17.1d (D208 (3), D209): the window's height is not a typed number. Before the real window is shown, a second
+// Step 17.1d: the window's height is not a typed number. Before the real window is shown, a second
 // hidden window loads the app's own page with a stand-in bridge (measure-preload.cjs: canned answers, no disk, no
 // network, no real data), fills the Register Node form to its limits, makes the form show a one-line refusal, and
 // reads how tall the whole page is. The real window's page area is then set to that height, never taller than the
-// free area of the screen. The width is 1280 (D200).
+// free area of the screen. The width is 1280.
 
 export const WINDOW_WIDTH = 1280;
 const SMALLEST = 100; // a height outside this range cannot be a real answer

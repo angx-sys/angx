@@ -5,13 +5,13 @@ import {
 
 // `angx query` (step 16.3): the Querying index of SCHEMA.md (node type, location, signal type, timestamp,
 // witness activity, referenced signal, built from, signal text) asked of the nodes the viewer's walk reaches,
-// from the copies held, never from the copies in a room (D119). No country code (D196 decision 3). A filter
+// from the copies held, never from the copies in a room. No country code (decision 3). A filter
 // only reads what a log holds; whether a node is reached, and which "real" counts for the viewer, is the
 // resolver's answer (src/resolver.js) and nothing else.
 // B5: only the node's own entries are read for it; a note in another steward's log is never shown next to
 // this node.
 
-// The help text of `angx query`: the sentences the owner approved line by line (HQ1 to HQ10, 2026-11-21). A
+// The help text of `angx query`: the sentences the user approved line by line (HQ1 to HQ10, 2026-11-21). A
 // wrong use of the command prints it too, on the error stream, and nothing else.
 export const QUERY_HELP = [
   'Search the nodes your places reach, by what their logs say.',
@@ -125,7 +125,7 @@ export function queryNodes(held, steward, filters, options = {}) {
   return rows.sort((a, b) => a.answer.steps - b.answer.steps || (a.id < b.id ? -1 : 1));
 }
 
-// The replicated nodes that pass the same filters (step 17.3b.1, D206 S3, owner decision 1 A of 2026-11-29): listed
+// The replicated nodes that pass the same filters (step 17.3b.1 S3, user decision 1 A of 2026-11-29): listed
 // after the reached ones, by id. `replicated` is a Map of node id -> blocks that the model was never given, so
 // each is asked about as a node no hall holds: not reached, and no word that counts.
 export function queryReplicated(held, steward, replicated, filters, options = {}) {
@@ -152,7 +152,7 @@ export const plain = (text) => String(text).replace(HIDDEN_TEXT, ' ');
 // The lines that say what the resolver answered about one node: used by the query rows and by `show node`.
 // `names` has `nameOfNode(id)` and `nameOfBase(id)`.
 // Every name comes from a log of someone else, so every name is cleaned here, whatever the caller did (step 16.3).
-// `log` is the log of the node the words are about (D242): it picks the meaning sentence; null says no sentence.
+// `log` is the log of the node the words are about: it picks the meaning sentence; null says no sentence.
 export function answerLines(answer, names, log = null) {
   const base = (id) => plain(names.nameOfBase(id));
   const node = (id) => plain(names.nameOfNode(id));
@@ -174,7 +174,7 @@ export function answerLines(answer, names, log = null) {
 }
 
 // The bases of the walk, one block each, and the bases named but not held. With `answering` null only the copies
-// held were read (step 16.3, owner decision 1 A): each base says how long since the viewer last heard from it
+// held were read (step 16.3, user decision 1 A): each base says how long since the viewer last heard from it
 // (Q13). With a list of the bases that answered, a base that did not is shown from its last copy (Q10). A base
 // named by a held line and not held at all is "not reached yet" (Q11). `walk` is what `walkFrom` returns.
 export function walkLines(walk, { answering, nameOfBase }) {
@@ -197,6 +197,6 @@ export function queryRowLines(row, names) {
   const parts = [f.log, f.nodeType, f.location, mark].filter((p) => p !== null && p !== undefined).map(plain);
   const head = `${plain(f.name ?? row.id.slice(0, 8))}  ${row.id.slice(0, 8)}  ${parts.join(' · ')}`;
   const lines = answerLines(row.answer, names, f.log ?? null);
-  if (names.forkedNodes?.has(row.id)) lines.push(FORK_NODE); // step 16.4 (D199), Q14
+  if (names.forkedNodes?.has(row.id)) lines.push(FORK_NODE); // step 16.4, Q14
   return [head, ...lines.map((line) => `  ${line}`)];
 }

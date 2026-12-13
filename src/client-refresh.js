@@ -1,4 +1,4 @@
-// One refresh of the replicated nodes, for the client (step 17.3b.3, D217; owner decision 1 A of
+// One refresh of the replicated nodes, for the client (step 17.3b.3; user decision 1 A of
 // 2026-11-29). The client reaches the network only when the steward presses "replicate" or "refresh",
 // never by itself: this is the one thing that press runs. It asks, once and for a bounded time, for the
 // log of each node on the list to replicate and for the saved halls of the steward's places
@@ -17,14 +17,14 @@ export async function refreshReplicated(
   store, { bootstrap, publicNetwork = false, waitMs = 30000, refresh = {} } = {},
 ) {
   const of = (await store.replicated()).length;
-  // step 17.5b (owner decision 1 A): the saved halls are refreshed also when no node is on the list; with none to wait
+  // step 17.5b (user decision 1 A): the saved halls are refreshed also when no node is on the list; with none to wait
   // for, the press ends when the pass ends. With no node and no saved base there is nothing to ask: no swarm is made.
   if (of === 0 && heldBaseIds(store.dir).length === 0) return { complete: 0, of: 0 };
   const { startSync } = await import('./sync.js'); // the network libraries load only when a refresh is asked for
   let complete = 0;
   let allDone;
   const all = new Promise((resolve) => { allDone = resolve; });
-  // D241: a pass that stopped because the logs are over the model's limit (D240) is told to the caller
+  //: a pass that stopped because the logs are over the model's limit is told to the caller
   let tooLong = false;
   const onPass = (result) => {
     if (result?.tooLong === true) tooLong = true;

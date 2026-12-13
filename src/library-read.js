@@ -6,11 +6,11 @@ import Hypercore from 'hypercore';
 import { openForeignLibrary } from './library.js';
 import { makeSwarm } from './sync.js';
 
-// Reading someone else's library from the network (D115 (g), (h)): `angx library read <key>`.
+// Reading someone else's library from the network ((h)): `angx library read <key>`.
 //
 // What is downloaded goes into <data folder>/library-read/run-<32 lowercase hex>/, a new random name for each run,
 // in a Corestore of its own that nothing else uses. The folder is removed when the run ends, on success and on every
-// failure, so nothing about the library read stays on this computer (D113: deleted data can stay inside a database
+// failure, so nothing about the library read stays on this computer (: deleted data can stay inside a database
 // file, which is why the whole folder is removed). A run that was killed leaves its folder; the next run removes it.
 //
 // Guard 1, the delete: removeRunFolder removes a path only if it resolves directly inside the real path of

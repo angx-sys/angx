@@ -15,7 +15,7 @@ import {
   ROOM_ONLY_LOCALS, ROOM_LOG_FAILED,
 } from './room-wire.js';
 
-// The client side of a base's room (step 13.5; D132 A1 to A4, D130 (g); ENTRY-FORMAT section 14). The client connects
+// The client side of a base's room (step 13.5; A1 to A4; ENTRY-FORMAT section 14). The client connects
 // to
 // the base over a secret-stream, so the base learns the node's key from the handshake itself: `keyPair` is the node's
 // own signing key pair. `nodeId`, if given, is only a claim that the base compares with that key; it can never replace
@@ -57,16 +57,16 @@ function refusal(why) {
 // convenience: the base closes the connection after five wrong ones). Resolves with
 // { slip, session, leaveCopy, close }.
 // Rejects with a RoomError whose code is 'unreachable', 'wrong-code', 'wrong-key' or 'closed'.
-// `signReceipts` (default true) is the observed client's automatic signing of D132 B1: when the base sends a
+// `signReceipts` (default true) is the observed client's automatic signing of B1: when the base sends a
 // receipt body whose observed node is this node, whose witness is another node and whose base is the base that gave
 // the slip of this connection, the client signs it at once and asks nobody. A test can turn it off.
 // `receiptWaitMs` and `copyWaitMs` (step 14.6) are how long requestReceipt and leaveCopy wait for the base's
 // answer; they are longer than the base's own limits (receiptTimeoutMs 10000, copyTimeoutMs 30000), so an honest
 // base answers first. When the time is up the connection is ended, because the state of the exchange is not known.
-// `stampFor` (step B, D195 (1)): the fingerprint of the entry this check-in is for, computed before connecting. The
+// `stampFor` (step B): the fingerprint of the entry this check-in is for, computed before connecting. The
 // client sends exactly ONE stamp request, as the very first frame after the slip, on every check-in: with this
 // fingerprint, or, with nothing to post, with a random one. The order of frames is then the same for a routine
-// check-in and for an accusation, so the base cannot tell them apart. `connection.stampResult()` gives the answer.
+// check-in and for an accusation, so the base cannot tell them apart. `connection.stampResult` gives the answer.
 export async function checkIn({
   host, port, keyPair, code, codes, nodeId, signReceipts = true, receiptWaitMs = 20000, copyWaitMs = 60000,
   actWaitMs = 60000, stampFor,
@@ -91,7 +91,7 @@ export async function checkIn({
   const deliver = (frame) => { const next = waiting.shift(); if (next) next(frame); };
   const end = () => { ended = true; while (waiting.length) waiting.shift()({ t: 'closed' }); };
   noise.on('close', end);
-  // Resolves when the connection ends, whoever ended it (step 14A.2: the CLI says D140 line 26 then).
+  // Resolves when the connection ends, whoever ended it (step 14A.2: the CLI says line 26 then).
   const whenClosed = new Promise((resolve) => (noise.destroyed ? resolve() : noise.once('close', resolve)));
 
   const ownId = Buffer.from(keyPair.publicKey).toString('hex');
@@ -108,7 +108,7 @@ export async function checkIn({
   // While a request that is answered by many frames is open (the logs of a hall), every frame but a sign request
   // goes to its collector, so none is lost between two waits.
   const hub = { collector: null, accepted: null, onAccepted: [] };
-  // The answer to the one stamp request (D195 (1)): kept apart from the other frames, so that no wait for another
+  // The answer to the one stamp request: kept apart from the other frames, so that no wait for another
   // answer can take it and a base that never answers cannot hold the check-in.
   const stampAnswer = { frame: null, waiting: [] };
   const onframe = (frame) => {
@@ -140,7 +140,7 @@ export async function checkIn({
       const slip = answer.slip;
       if (!checkSlip(slip, slip?.body?.base_id) || slip.body.node_id !== ownId) return give(closed());
       slipBase = slip.body.base_id;
-      // the first frame after the slip, always, and the only stamp request (D195 (1))
+      // the first frame after the slip, always, and the only stamp request 
       // step 16.8b (part 6 finding 2): a "not real" about a node cites that node's hall entry at the stamping base, so
       // its fingerprint is known only when the base is: `stampFor` may be a function of the slip's Base ID, called once
       // now, before the one stamp request. It gives 64 hex characters, or throws and the check-in ends with the error.
@@ -197,7 +197,7 @@ export async function collectHallLogs(next, failed, doneFrame = 'hall-logs-done'
       if (!entry || frame.n !== entry.hex.length || entry.hex.length >= entry.length || typeof frame.hex !== 'string'
         || !/^[0-9a-f]+$/.test(frame.hex) || frame.hex.length > MAX_HALL_BLOCK_HEX
         || (blocks += 1) > MAX_HALL_BLOCKS) throw failed();
-      // the total bytes of the request are counted as the blocks arrive (D186 (4)(a)): over the cap the whole
+      // the total bytes of the request are counted as the blocks arrive ((a)): over the cap the whole
       // request fails
       bytes += frame.hex.length / 2;
       if (bytes > MAX_HALL_TOTAL_BYTES) throw failed();
@@ -309,7 +309,7 @@ function connection({
   return {
     slip,
     closed: whenClosed,
-    // Ask the base for a receipt about `observed` (a node id), the node being checked in here too (D144, section 15.1).
+    // Ask the base for a receipt about `observed` (a node id), the node being checked in here too (section 15.1).
     // Resolves with { base_id, id, witness, observed, sig, observed_sig }, both signatures checked here. The witness is
     // this connection's own node key. Rejects with a RoomError 'no-receipt' and the approved sentence.
     async requestReceipt(observed) {
@@ -325,7 +325,7 @@ function connection({
       if (!checkReceipt(receipt)) throw none();
       return receipt;
     },
-    // The fingerprint the one stamp request of this check-in was made for (D195 (1)).
+    // The fingerprint the one stamp request of this check-in was made for.
     stampFingerprint: stamp.fingerprint,
     // The base's answer to that request, checked here for this base, this node and that fingerprint: the stamp, or
     // null when the base refused, said something else, did not answer within `receiptWaitMs`, or the connection
@@ -361,9 +361,9 @@ function connection({
       }
       out.send(frame);
       const first = await waitFor(copyWaitMs);
-      // D171 (3): the room of a retired base takes no copy of a node it does not hold
+      //: the room of a retired base takes no copy of a node it does not hold
       if (first.t === 'refused' && first.why === 'retired') throw new RoomError('retired', RETIRED_COPY);
-      // D172 (8): a full room, or the limit on new copies an hour (the answer may also come after `copy-ok`, from
+      //: a full room, or the limit on new copies an hour (the answer may also come after `copy-ok`, from
       // the check of the size before any block)
       const capped = (answer) => {
         if (answer.t !== 'refused') return;
@@ -379,7 +379,7 @@ function connection({
       return { left: done.left, evidence: done.evidence, designs: done.designs ?? [] };
     },
     // The node logs of this base's hall and of the witnesses behind them, for a client that holds a copy here (step
-    // 15A.2, D185 S1 B). Resolves with a Map of node id -> blocks, each log checked against its own node id; a log that
+    // 15A.2 S1 B). Resolves with a Map of node id -> blocks, each log checked against its own node id; a log that
     // does not check is left out. Rejects with 'log-failed' when the base refuses, ends, or says something unexpected.
     async hallLogs() {
       const failed = () => new RoomError('log-failed', LOG_FAILED);
@@ -404,7 +404,7 @@ function connection({
         hub.collector = null;
       }
     },
-    // ---- the room for a local (step 17.3b.2, D217) ----
+    // ---- the room for a local (step 17.3b.2) ----
     // Both ask the base, which answers only when the node checked in here left its copy and holds a signal. Nothing is
     // written anywhere: what comes back is checked and handed over, and the caller keeps it or drops it.
     // The rows of the room: { id, length, register } for each copy left in person, the register entry checked as the
@@ -453,7 +453,7 @@ function connection({
         noise.once('close', () => resolve(null));
       });
     },
-    // ---- the Steward Sig of a consent-required node (step 15A.2, D184 OD2) ----
+    // ---- the Steward Sig of a consent-required node (step 15A.2 OD2) ----
     // The pair of "real" the base would use for this node, as { real_1, real_2 }, or null when the node waits for no
     // consent. Resolves; rejects with the unreachable sentence when the connection ends.
     async consentOffer() {
@@ -474,7 +474,7 @@ function connection({
         throw new RoomError('consent-refused', answer.t === 'refused' ? NOT_LEFT : UNREACHABLE);
       }
     },
-    // ---- the lines (step 15.5, D170): signed acts for the base to write, and the logs the writers need ----
+    // ---- the lines (step 15.5): signed acts for the base to write, and the logs the writers need ----
     // Each resolves with the base's answer or rejects with a RoomError whose code is the base's code and whose
     // message is an approved sentence (or the unreachable sentence for a connection that ended or an answer that is
     // not understood).
@@ -511,7 +511,7 @@ function connection({
       }
     },
 
-    // Ask the base for one of its logs AGAIN on this connection, after it has grown (step 15A.2c, D187 (1)): `which` is
+    // Ask the base for one of its logs AGAIN on this connection, after it has grown (step 15A.2c): `which` is
     // 'identity', 'collection' or 'partners', `held` the { id, core, blocks } an earlier fetch gave for it. The base
     // serves a log again only if it is longer now, at most 10 requests for the logs on one connection; a refusal
     // rejects with 'log-failed'. Resolves with the grown log, checked as a first fetch is: { id, core, blocks }.
@@ -532,7 +532,7 @@ function connection({
     // Bring the logs of another base for the base to judge an act: `logs` is [{ kind, id, core, length? }], the
     // base's identity, collection and partner logs in that order, then at most 24 node logs. The length of each is
     // named first (by default the core's own) and only that length is taken.
-    // `nodes` (step 15A.2, D186 (1)) is a Map of node id -> blocks: the node logs behind the line, handed over as
+    // `nodes` (step 15A.2) is a Map of node id -> blocks: the node logs behind the line, handed over as
     // frames before the bring (at most 24, the base checks each against its own node id). The base logs travel as
     // cores, as before.
     async bring({ base, logs, nodes }) {
@@ -571,9 +571,9 @@ function connection({
 
 // The logs to send when `name` (one of the steward's own nodes) is left in a room: the node's own log, and every log
 // the
-// client holds that carries a witness entry about this node, "real" and "not real" alike (D130 (g)). A held witness log
+// client holds that carries a witness entry about this node, "real" and "not real" alike. A held witness log
 // is a replicated log or another node of this identity. Witness logs carry no key check and are evidence only. The
-// returned cores are open: call close() when done.
+// returned cores are open: call close when done.
 export async function logsToLeave(store, name) {
   const nodeId = store.nodeId(name);
   const mine = await store.list();

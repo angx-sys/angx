@@ -1,9 +1,9 @@
-// The bridge between the page and the app. It is a .cjs file because a sandboxed preload
-// cannot be an ES module or load other local files. It hands the page the functions listed below, nothing else (D43, D48, D59, D61, D67, D70).
+// The bridge between the page and the app. It is a.cjs file because a sandboxed preload
+// cannot be an ES module or load other local files. It hands the page the functions listed below, nothing else.
 // None of them takes a folder path or a key: only the native picker chooses the folder, and the only arguments are
 // the client type, typed form text, a node's log name and the signal form's answers, which the core checks again.
-// exportBackup and importBackup take no argument at all: the folder is chosen in the main process (D67).
-// answerPick sends exactly one argument, the owner's yes or no; it answers the folder the main process holds (D70).
+// exportBackup and importBackup take no argument at all: the folder is chosen in the main process.
+// answerPick sends exactly one argument, the user's yes or no; it answers the folder the main process holds.
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('angx', {
@@ -19,42 +19,43 @@ contextBridge.exposeInMainWorld('angx', {
   checkSignalField: (field, value) => ipcRenderer.invoke('angx:check-signal-field', field, value),
   listSuccessorChoices: (name) => ipcRenderer.invoke('angx:list-successor-choices', name),
   postSignal: (name, fields) => ipcRenderer.invoke('angx:post-signal', name, fields),
-  // The attach part of Post Signal (step 17.1g, D43): no argument at all. The file is chosen in the main process, so no
+  // The attach part of Post Signal (step 17.1g): no argument at all. The file is chosen in the main process, so no
   // path comes from the page and none goes back to it.
   chooseAttachment: () => ipcRenderer.invoke('angx:choose-attachment'),
   dropAttachment: () => ipcRenderer.invoke('angx:drop-attachment'),
-  // Check in, witness and forget (step 17.2, D212). The command line's own flows run in the main process; the window
+  // Check in, witness and forget (step 17.2). The command line's own flows run in the main process; the window
   // sends typed form text and fixed answers only, and gets lines, one question and the end back. A node id typed or
-  // pasted is a public id; a key or a path never goes through (D43).
+  // pasted is a public id; a key or a path never goes through.
   startSession: (kind, fields) => ipcRenderer.invoke('angx:session-start', kind, fields),
   sessionState: () => ipcRenderer.invoke('angx:session-state'),
   answerSession: (text) => ipcRenderer.invoke('angx:session-answer', text),
   endSession: () => ipcRenderer.invoke('angx:session-end'),
   placesView: () => ipcRenderer.invoke('angx:places-view'),
-  // The bases of the places tab and the files of the line flows (step 17.3b.4 and 17.3b.5, D218). An
+  // The bases of the places tab and the files of the line flows (step 17.3b.4 and 17.3b.5). An
   // action word from a fixed set, a base's number, typed text and one answer; never a key or a
   // path, and never a Base ID: the file or folder is chosen in a box the main process opens.
   bases: (action, index) => ipcRenderer.invoke('angx:bases', action, index),
   // The search tab (step 17.5b): an action word (run, open, replicate), the box and the choices, or a row number.
   search: (action, fields) => ipcRenderer.invoke('angx:search', action, fields),
   lineFile: (action, answer) => ipcRenderer.invoke('angx:line-file', action, answer),
-  // A base (step 17.4.4, D219): a verb from a fixed set and typed text (the form, the typed seed, an address chosen
+  // A base (step 17.4.4): a verb from a fixed set and typed text (the form, the typed seed, an address chosen
   // from the list the main process gave, the entry points, two numbers). The main process holds the base and its
   // room; no folder or path comes from the page. The seed of a new base is in the one reply to the verb "seed" and
   // in no other.
   base: (verb, fields) => ipcRenderer.invoke('angx:base', verb, fields),
-  // The room of the base the steward is checked in at, and the tab "replicated" (step 17.3b.2 and 17.3b.3, D217). An
+  identityRestore: (verb, fields) => ipcRenderer.invoke('angx:identity-restore', verb, fields),
+  // The room of the base the steward is checked in at, and the tab "replicated" (step 17.3b.2 and 17.3b.3). An
   // action word from a fixed set, a row's number, typed text (a node id: public) and one answer; never a
   // key, a path or the
   // id of a room row. `replicated('refresh')` is the one act that reaches the network, and only when pressed.
   room: (action, index) => ipcRenderer.invoke('angx:room', action, index),
   replicated: (action, first, second) => ipcRenderer.invoke('angx:replicated', action, first, second),
-  // The privacy notice (step 17.4d, D224): one fixed word, `view` or `accept`. It carries no folder and no path.
+  // The privacy notice (step 17.4d): one fixed word, `view` or `accept`. It carries no folder and no path.
   privacy: (word) => ipcRenderer.invoke('angx:privacy', word),
-  // The sync line of the bar (step 17.4e, D226): one fixed word, `view`, `pause` or `resume`. It carries no folder and
+  // The sync line of the bar (step 17.4e): one fixed word, `view`, `pause` or `resume`. It carries no folder and
   // no path; the main process works out the folder and answers with the state and the core's sentence.
   sync: (word) => ipcRenderer.invoke('angx:sync', word),
-  // The tab "designs" (step 17.4c, D223): an action word from a fixed set, a row's number, typed form text and one
+  // The tab "designs" (step 17.4c): an action word from a fixed set, a row's number, typed form text and one
   // answer. Never a key, a log name, a design id or a path: the rows are numbered by the main process, the folder for
   // a saved file is chosen in a native box, and `designs('save-file')` is the one act that reaches the network, only
   // when pressed.
@@ -66,7 +67,7 @@ contextBridge.exposeInMainWorld('angx', {
   exportBackup: () => ipcRenderer.invoke('angx:export-backup'),
   importBackup: () => ipcRenderer.invoke('angx:import-backup'),
   answerPick: (yes) => ipcRenderer.invoke('angx:answer-pick', yes),
-  // The library (step 9.9, D114): no argument, one answer, or a node's log name and one answer.
+  // The library (step 9.9): no argument, one answer, or a node's log name and one answer.
   // Never a folder or a key.
   libraryView: () => ipcRenderer.invoke('angx:library-view'),
   setLibraryOn: (on) => ipcRenderer.invoke('angx:library-set-on', on),

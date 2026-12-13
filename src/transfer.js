@@ -7,7 +7,7 @@ import {
 } from './derivation.js';
 
 // An error of export or import. The message is the sentence the CLI shows and never changes with the code; the code
-// and the extra fields (the log name, a position) are for the desktop app, which words these errors itself (D66).
+// and the extra fields (the log name, a position) are for the desktop app, which words these errors itself.
 export class TransferError extends Error {
   constructor(message, code, fields = {}) {
     super(message);
@@ -16,24 +16,24 @@ export class TransferError extends Error {
   }
 }
 
-// The sentence for a backup file that fails its check when it is read (D99). The log's name is in it only when the name
-// passes the log-name rule (D97); today it always does, because it is worked out from the seed.
+// The sentence for a backup file that fails its check when it is read. The log's name is in it only when the name
+// passes the log-name rule; today it always does, because it is worked out from the seed.
 export function failedCheckSentence(name) {
   return isLogName(name) || isDesignLogName(name)
     ? `the backup file for ${name} failed its check; nothing was written`
     : 'a backup file failed its check; nothing was written';
 }
 
-// The file name of a log's backup (D30): identity.angx, op-0.angx, cm-3.angx. Export writes these names, and the app uses
+// The file name of a log's backup: identity.angx, op-0.angx, cm-3.angx. Export writes these names, and the app uses
 // this function to name a file from a log name, so the rule lives in one place.
 export function backupFileName(name) {
-  if (isBaseLogName(name)) return `${name.replace('/', '-')}.angx`; // a base's logs (D140): base-identity.angx
+  if (isBaseLogName(name)) return `${name.replace('/', '-')}.angx`; // a base's logs: base-identity.angx
   const valid = /^(identity|op\/\d+|cm\/\d+|ds\/(0|[1-9]\d*))$/;
   if (typeof name !== 'string' || !valid.test(name)) throw new Error(NOT_A_LOG_NAME);
   return `${name.replace('/', '-')}.angx`;
 }
 
-// Export one log to a text file (D30): a header line, then each stored entry's exact bytes plus a newline.
+// Export one log to a text file: a header line, then each stored entry's exact bytes plus a newline.
 // Never overwrites an existing file, and never exports a log that fails its check (a backup that cannot be imported).
 export async function exportLog(store, name, filePath) {
   const { blocks, valid } = await store.readNode(name);
@@ -61,14 +61,14 @@ function nameForNodeId(seed, nodeId) {
       if (deriveSigner(seed, `${prefix}/${n}`).pub === nodeId) return `${prefix}/${n}`;
     }
   }
-  // A design's log (D144): its name is ds/<n>; a design is part of a steward's backup, so it is a steward's name here.
+  // A design's log: its name is ds/<n>; a design is part of a steward's backup, so it is a steward's name here.
   for (let n = 0; n < MAX_N; n++) {
     if (deriveDesignSigner(seed, `ds/${n}`).pub === nodeId) return `ds/${n}`;
   }
   return null;
 }
 
-// The two sentences for a backup of the other kind (D140 line 39 and its swapped form, approved 2026-11-06).
+// The two sentences for a backup of the other kind (line 39 and its swapped form, approved 2026-11-06).
 export const BACKUP_IS_A_BASE = "This backup belongs to a base. Use the base's restore.";
 export const BACKUP_IS_A_STEWARD = "This backup belongs to a steward. Use the steward's restore.";
 
@@ -116,7 +116,7 @@ export function parseExport(seed, filePath) {
   const { header, entries } = readExportParts(filePath);
   const name = nameForNodeId(seed, header.node_id);
   if (name === null) {
-    // A base's backup is not a steward's: say so (D140 line 39), instead of "does not belong to this seed".
+    // A base's backup is not a steward's: say so, instead of "does not belong to this seed".
     if (baseNameForNodeId(seed, header.node_id) !== null) throw new TransferError(BACKUP_IS_A_BASE, 'backup-is-a-base');
     throw new TransferError(OTHER_SEED, 'other-seed');
   }
@@ -131,7 +131,7 @@ export function parseExport(seed, filePath) {
   return { name, nodeId: header.node_id, entries };
 }
 
-// The same for a base's backup file (D140, ENTRY-FORMAT section 14.5). The file must be one of the base's three logs.
+// The same for a base's backup file (ENTRY-FORMAT section 14.5). The file must be one of the base's three logs.
 // base/identity must pass the check of a base identity log. The other two logs have no entry type yet, so a file that
 // holds entries for them fails its check. Writes nothing.
 export function parseBaseExport(seed, filePath) {
@@ -152,7 +152,7 @@ export function parseBaseExport(seed, filePath) {
   return { name, nodeId: header.node_id, entries };
 }
 
-// What the folder must be like before a file is imported (D65 rules B, A and C, in that order). Reads only.
+// What the folder must be like before a file is imported (rules B, A and C, in that order). Reads only.
 async function checkFolderForImport(store, name) {
   // B: while the identity log fails its check (an identity log with no entry counts as failing), nothing is imported.
   if (!(await store.readNode('identity')).valid) {
@@ -182,7 +182,7 @@ export async function importLog(store, filePath) {
   return store.importBlocks(name, entries);
 }
 
-// D65 rule D: the destination must be a folder, or be makeable as one. Reads only; anything else is left for the write (rule E).
+// rule D: the destination must be a folder, or be makeable as one. Reads only; anything else is left for the write (rule E).
 function checkDestination(folder) {
   let here = folder;
   for (;;) {
@@ -224,7 +224,7 @@ export async function exportAll(store, folder) {
       checked.push({ name, error: e });
     }
   }
-  // D65 rule E: any error in making the folder or writing a file gets one plain sentence, with no path and no system text.
+  // rule E: any error in making the folder or writing a file gets one plain sentence, with no path and no system text.
   const written = [];
   const failed = [];
   try {

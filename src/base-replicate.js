@@ -9,11 +9,11 @@ import { estimateBytes } from './room-store.js';
 import { MAX_BASE_LOG_ENTRIES, MAX_BASE_LOG_BYTES } from './partners.js';
 
 // The base replicates, over the swarm, the logs it holds and its partners' three logs, and takes news as it comes
-// (step 15.7b, D174; D130 (g), D165 (6), D101: only what is strictly necessary). The word is "replicate" (D87 (d)).
+// (step 15.7b;: only what is strictly necessary). The word is "replicate".
 // Checked by probe (~/angx/review/15.7b-S1.md sections 3 and 8): a client-only join announces nothing; any holder
 // that serves the log can deliver it; a joined topic is looked up again by Hyperswarm every ten minutes.
 //
-// WHAT IT REPLICATES (D174 Q2), and nothing else: the node logs in the room's `left` list (copies left in person),
+// WHAT IT REPLICATES (Q2), and nothing else: the node logs in the room's `left` list (copies left in person),
 // the witness logs in its `evidence` list (the direct witnesses that came with them, never the witnesses of those
 // witnesses), and, for each base with which the base has a standing line (src/partner-logs.js `partnerLines`), that
 // base's identity, collection and partner logs. A line that has ended is replicated no more; what is held stays.
@@ -27,11 +27,11 @@ import { MAX_BASE_LOG_ENTRIES, MAX_BASE_LOG_BYTES } from './partners.js';
 // not extend the copy, fails its check, passes a limit or does not fit the room keeps the copy as it was. A held
 // copy is never deleted by this code.
 //
-// THE ORDER (step 15.8c, D177 (4)): the three logs of the partner bases (and the logs learned from their `joined`
+// THE ORDER (step 15.8c): the three logs of the partner bases (and the logs learned from their `joined`
 // lines) come first, then the copies and the witness logs. The logs that strangers name (every witness id of every
 // copy) can be many; they must never push the news of a line ending behind them.
 //
-// THE CEILING. At most `ceiling` topics are joined at once; with more logs than that, rotate() moves the window on
+// THE CEILING. At most `ceiling` topics are joined at once; with more logs than that, rotate moves the window on
 // (on a timer of `roundMs` when there are more logs than the ceiling, 0 for no timer). The number is a default to be
 // measured on a real base.
 //
@@ -124,7 +124,7 @@ export class BaseReplicator {
     const units = []; // the partner bases first
     for (const id of [...new Set([...room.left(), ...room.evidence()])]) nodeUnits.push([{ kind: 'node', id }]);
     const ownLog = await room.base.readLog('base/partners');
-    // D177 (11): with an own partner log that does not check, no partner line is read (as the writers refuse it)
+    //: with an own partner log that does not check, no partner line is read (as the writers refuse it)
     if (ownLog.blocks.length > 0 && !ownLog.valid) throw new Error('the own partner log failed its check');
     const own = ownLog.blocks;
     const held = room.partnerLogs.bases();
@@ -280,7 +280,7 @@ export class BaseReplicator {
     return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
   }
 
-  // D177 (12): a download that runs out of time is destroyed, so its range does not go on pulling blocks
+  //: a download that runs out of time is destroyed, so its range does not go on pulling blocks
   async #blocksOf(core, from, to) {
     const range = core.download({ start: from, end: to });
     try {
@@ -352,7 +352,7 @@ export class BaseReplicator {
   async #considerBoot(target, core) {
     const length = core.length;
     if (length === 0) return;
-    // D177 (5): the entry count and the announced bytes are looked at before any block is read
+    //: the entry count and the announced bytes are looked at before any block is read
     if (length > this.#opts.maxBaseLogEntries || (await core.info()).byteLength > this.#opts.maxBaseLogBytes) {
       this.stats.refusedLimit += 1;
       return;

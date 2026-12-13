@@ -8,51 +8,51 @@ import { MAX_NODE_ENTRIES, MAX_NODE_BYTES } from './replicated.js';
 import { ownCore } from './own-core.js';
 import { refreshHalls, takeLog, limitsFor } from './hall-refresh.js';
 
-// Sync (D78, D83, D87): serves the node logs of this identity and replicates the keys in the replicated list.
+// Sync: serves the node logs of this identity and replicates the keys in the replicated list.
 //
-// Up to two swarms, each made only when it has work (D106), each with its own key, because Hyperswarm keeps one
+// Up to two swarms, each made only when it has work, each with its own key, because Hyperswarm keeps one
 // connection per peer key (LIBRARIES.md fact 12a):
-//  - the serving swarm announces the topic of each log from servedLogs() and attaches exactly those logs, one by one, to
+//  - the serving swarm announces the topic of each log from servedLogs and attaches exactly those logs, one by one, to
 //    every connection. A Corestore would answer for any log on disk (fact 4a); an unattached core is never answered
 //    (fact 9b). The identity log and the replicated logs are never attached to it.
 //  - the replicating swarm only connects. It attaches a replicated log only on a connection it opened for that log's
-//    topic (D87 (c): Hypercore has no switch to turn uploading off, fact 9c), and asks for every entry (D78 (d)).
+//    topic (: Hypercore has no switch to turn uploading off, fact 9c), and asks for every entry.
 //
-// Designs (step 14.4, D144 C13): the serving swarm also serves the design logs of this folder (`servedDesigns`),
+// Designs (step 14.4 C13): the serving swarm also serves the design logs of this folder (`servedDesigns`),
 // never a copy of another person's design. The replicating swarm also fetches every design that a held node cites
 // and this folder does not keep yet, one core at a time (never the whole store), only on a connection it opened
 // for that design's topic. A fetched design is looked at for its length and size before any block is downloaded
 // (design-copy.js), then checked and listed by store.keepDesign. Fetching is not recursive: the `source` of a
 // design is never fetched.
 //
-// Limits (step 14A.5, D150 (10), D154): a replicated node log is looked at from its announced length and byte length
+// Limits (step 14A.5): a replicated node log is looked at from its announced length and byte length
 // BEFORE any block is asked for (the pattern of takeDesign; Hypercore commits both only after the signature over the
-// tree is checked, as D147 (2)). A log is asked for up to the length that was looked at, and again when the peer
+// tree is checked, as). A log is asked for up to the length that was looked at, and again when the peer
 // announces more; a log over 10000 entries or 64 MiB gets no more requests for the rest of the run, and
 // `onTooLarge({ key })` is called once for it. A kept design copy is fetched again when a peer announces a longer log
-// (D147 (9b)), under the design limits; store.refreshDesign replaces it only if the whole longer log passes.
+//, under the design limits; store.refreshDesign replaces it only if the whole longer log passes.
 //
-// While the library is switched on (library.json, D112), the serving swarm also announces the library's topic and
-// attaches the library core to each connection (D115). library.json is read again on a short timer, so a hand edit is
-// picked up; the library is rebuilt from it when sync starts and on each change (D114 (h), (j)).
+// While the library is switched on (library.json), the serving swarm also announces the library's topic and
+// attaches the library core to each connection. library.json is read again on a short timer, so a hand edit is
+// picked up; the library is rebuilt from it when sync starts and on each change ((j)).
 //
-// The saved halls (step 17.3b.1, D206 S4 and S5, D216): with the option `refresh`, sync also refreshes the saved
-// halls of the steward's places, at the start and then every `everyMs` (ten minutes), and `refreshHalls()` does it
+// The saved halls (step 17.3b.1 S4 and S5): with the option `refresh`, sync also refreshes the saved
+// halls of the steward's places, at the start and then every `everyMs` (ten minutes), and `refreshHalls` does it
 // on demand. Each log is taken by its key, read-only, one core at a time, on a connection opened for that log's
 // topic, within the limits and time limits, and kept only when it checks (src/hall-refresh.js decides which logs
 // may be asked for: the polite lock). `onHall({ baseId, name })` is told for each hall refreshed.
 //
-// Every swarm angx makes uses a DHT made with ephemeral: true (D115 (d)), so this machine never starts routing other
+// Every swarm angx makes uses a DHT made with ephemeral: true, so this machine never starts routing other
 // nodes' lookups. Hyperswarm builds its own DHT without that option, so makeSwarm builds the DHT and hands it over.
 //
 // It uses the public network only when publicNetwork: true is passed. Without a bootstrap list and without that flag it
-// refuses to start; tests never pass the flag and use the local test network (D87 (b)).
+// refuses to start; tests never pass the flag and use the local test network.
 
 const noop = () => {};
 const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 const POLL_MS = 200; // how often a log is asked whether a peer has announced more
 
-// D89, LIBRARIES.md fact 12e: a DHT node is firewalled by default, and a server on a firewalled node cannot be reached by
+//, LIBRARIES.md fact 12e: a DHT node is firewalled by default, and a server on a firewalled node cannot be reached by
 // a client in another process on the local test network. When every bootstrap address is exactly 127.0.0.1, that is the
 // local test network, and the serving swarm gets its own DHT with firewalled: false. Any other list (empty, mixed, any
 // other host) gets nothing here, so Hyperswarm builds its default DHT and nothing changes on the real internet, where a
@@ -74,14 +74,14 @@ export function serverDhtOptions(bootstrap) {
   return { bootstrap, firewalled: false };
 }
 
-// D115 (c): true when any bootstrap host is not exactly 127.0.0.1. "localhost" counts as not local, on purpose. No list
+//: true when any bootstrap host is not exactly 127.0.0.1. "localhost" counts as not local, on purpose. No list
 // at all is the public network, so it warns too (review 9.12, L1).
 export function needsAddressWarning(bootstrap) {
   if (!Array.isArray(bootstrap) || bootstrap.length === 0) return true;
   return bootstrap.some((entry) => hostOf(entry) !== LOCAL_HOST);
 }
 
-// The one place that makes a swarm (D115 (d)). A serving swarm on the local test network gets the D89 DHT options.
+// The one place that makes a swarm. A serving swarm on the local test network gets the DHT options.
 // With no bootstrap list the DHT would use the public network, so a list is required unless publicNetwork: true is
 // passed, as startSync requires (review 9.12, L1).
 export function makeSwarm(bootstrap, { serving = false, publicNetwork = false } = {}) {
@@ -99,7 +99,7 @@ export async function startSync(store, options) {
     bootstrap, publicNetwork, onComplete, onTooLarge, onDesign,
     libraryCheckMs = 2000, designLimits = {}, nodeLimits = {},
     designTimeoutMs = DESIGN_DOWNLOAD_MS, refresh,
-    // step 17.3b.3 (D217, owner decision 1 A): the client's refresh takes logs and serves nothing of the steward's own
+    // step 17.3b.3 (user decision 1 A): the client's refresh takes logs and serves nothing of the steward's own
     // (no log, no drive, no library)
     fetchOnly = false,
   } = options ?? {};
@@ -113,7 +113,7 @@ export async function startSync(store, options) {
   }
 
   const servedCores = [];
-  // D122 (n): the index core and the blobs core of the drive of each served node that has a drive. Served like the
+  //: the index core and the blobs core of the drive of each served node that has a drive. Served like the
   // logs, one core at a time, each with its own topic; a node without a drive has none. Never replicated from other
   // machines here.
   let drives = null;
@@ -129,7 +129,7 @@ export async function startSync(store, options) {
   let replicating = null;
   let stopped = false;
 
-  // D90: tells the caller once per log, per run, when that log's copy is complete and store.checkReceived says ok.
+  //: tells the caller once per log, per run, when that log's copy is complete and store.checkReceived says ok.
   // The open-ended download range below does not end (replicator.js: only a range with an end resolves), so
   // completeness is looked at on every received block (the 'download' event, LIBRARIES.md fact 9d) and once at the
   // start, for a copy finished in an earlier run. The cheap
@@ -191,7 +191,7 @@ export async function startSync(store, options) {
     }
   }
 
-  // The library (D115, D114 (h), (j)): the one Library of this process serves it while library.json says on. The
+  // The library ((j)): the one Library of this process serves it while library.json says on. The
   // serving swarm is made when there is a log to serve, or when the library goes on. library.json is looked at again
   // every libraryCheckMs (2 seconds), so a hand edit is picked up: the library is rebuilt and its topic is joined or
   // left.
@@ -283,7 +283,7 @@ export async function startSync(store, options) {
   // when every check passed. Runs in the background; a design nobody serves just keeps waiting until sync stops.
   // `designTimeoutMs` is a number, or (a test hook) a function of the attempt number for this design.
   const attemptsOf = new Map();
-  // D157: what happened to a design is told to the caller through onDesign({ id, status }); a failing callback never
+  //: what happened to a design is told to the caller through onDesign({ id, status }); a failing callback never
   // stops the sync.
   const LEFT_OUT_REASONS = new Set(['too-long', 'too-big', 'bad-signer', 'bad-entries']);
   const timeoutTold = new Set();
@@ -325,7 +325,7 @@ export async function startSync(store, options) {
     }
   }
 
-  // D147 (9b): a kept copy is taken again when a peer announces a longer log, under the same limits. One try for each
+  //: a kept copy is taken again when a peer announces a longer log, under the same limits. One try for each
   // announced length: a failed one is not repeated, a still longer announcement is tried. store.refreshDesign replaces
   // the copy only if the whole log passes; on any failure the old copy and its recorded length stay.
   const refreshing = new Set();
@@ -388,7 +388,7 @@ export async function startSync(store, options) {
     } catch {
       return { ok: false };
     } finally {
-      // only this fetch's own core, and only if it was added: indexOf is -1 when `core.ready()` threw first (A7)
+      // only this fetch's own core, and only if it was added: indexOf is -1 when `core.ready` threw first (A7)
       const added = refreshCores.indexOf(core);
       if (added !== -1) refreshCores.splice(added, 1);
       await replicating?.leave(core.discoveryKey).catch(noop);
@@ -466,7 +466,7 @@ export async function startSync(store, options) {
     const replicatedKeys = await store.replicated();
     for (const key of replicatedKeys) replicatedCores.push(await store.receivedCore(key));
 
-    // D106: a swarm starts to contact the network as soon as it is made, so each is made only when it has work.
+    //: a swarm starts to contact the network as soon as it is made, so each is made only when it has work.
     if (!fetchOnly) {
       library = await store.library();
       libraryTopic = Hypercore.discoveryKey(Buffer.from(library.key, 'hex'));
@@ -475,7 +475,7 @@ export async function startSync(store, options) {
         for (const core of servedCores) serving.join(core.discoveryKey, { server: true, client: false });
         for (const core of driveCores) serving.join(core.discoveryKey, { server: true, client: false });
       }
-      // D114 (h): the library is made to match library.json now, whether the switch is on or off.
+      //: the library is made to match library.json now, whether the switch is on or off.
       store.holdLibrary(true);
       await store.rebuildLibrary();
       const settings = readLibrarySettings(store.dir);
@@ -489,7 +489,7 @@ export async function startSync(store, options) {
       ensureReplicating();
       for (const core of replicatedCores) replicating.join(core.discoveryKey, { client: true, server: false });
     }
-    // Every entry, now and later (D78 (d)), up to the limits (14A.5): blocks are asked for only after the
+    // Every entry, now and later, up to the limits (14A.5): blocks are asked for only after the
     // announced length and byte length have been looked at.
     replicatedCores.forEach((core, i) => askForNodeBlocks(core, replicatedKeys[i]).catch(noop));
     replicatedCores.forEach((core, i) => watchComplete(core, replicatedKeys[i]));

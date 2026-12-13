@@ -8,8 +8,8 @@ import { blockHash } from './partners-facts.js';
 import { MAX_BASE_LOG_ENTRIES } from './partners.js';
 import { makeProof, noteFork, readForkFolder } from './fork-proof.js';
 
-// The three logs of every base this base has a standing line with, kept whole on disk (step 15.7b, D174; D165 (6),
-// D172 (4)). They are public signed logs, kept in one plain file for each base: <base folder>/partners/<Base ID>.json,
+// The three logs of every base this base has a standing line with, kept whole on disk (step 15.7b;,
+//). They are public signed logs, kept in one plain file for each base: <base folder>/partners/<Base ID>.json,
 // mode 0600, the blocks in text form. Every read checks every block again (signer, chain, entry format, the identity
 // entry naming the other two logs), so a damaged or altered file counts as not held. A snapshot is kept only if it is
 // at least as long as what is held, extends it (the held blocks are its first blocks), and fits the folder cap.
@@ -109,7 +109,7 @@ export class PartnerLogs {
     if (next === null) return { ok: false, why: 'invalid' };
     const held = this.read(baseId);
     if (held !== null) {
-      // step 16.4 (D199): a log that differs from the held one at a held number is a fork, whatever else is said of it
+      // step 16.4: a log that differs from the held one at a held number is a fork, whatever else is said of it
       // below: the proof of each log that forked is kept, and the held copy stays (first seen)
       const ids = { identity: baseId, collection: next.collectionId, partners: next.partnersId };
       for (const k of KINDS) {

@@ -14,8 +14,8 @@ import { syncFilePath } from './sync-flag.js';
 import { readFolder, settingsFilePath } from './settings.js';
 import { folderKind } from '../src/store.js';
 
-const STARTING_HEIGHT = 700; // only where the hidden window starts; fitWindow sets the real height (D208)
-// Step 17.4.4 (D219, owner decision 2 A): the window of a base is the size of a 7-inch screen. Neither number is ever
+const STARTING_HEIGHT = 700; // only where the hidden window starts; fitWindow sets the real height
+// Step 17.4.4 (user decision 2 A): the window of a base is the size of a 7-inch screen. Neither number is ever
 // larger than the screen's free area.
 const BASE_WIDTH = 800;
 const BASE_HEIGHT = 480;
@@ -30,22 +30,22 @@ export async function startApp(electron, env = {}, options = {}) {
 
   await app.whenReady();
 
-  // D101, D102: the spell checker is switched off for the whole session, as early as the documentation
+  //: the spell checker is switched off for the whole session, as early as the documentation
   // allows, so that no dictionary is ever fetched. The window and the text boxes say the same.
   session.defaultSession.setSpellCheckerEnabled(false);
-  session.defaultSession.setSpellCheckerLanguages([]); // D102 step 2: no language, so no dictionary to fetch
+  session.defaultSession.setSpellCheckerLanguages([]); // step 2: no language, so no dictionary to fetch
 
-  // D45b: no default menu, so no Reload or Toggle Developer Tools shortcut. (Electron docs: passing null
+  //: no default menu, so no Reload or Toggle Developer Tools shortcut. (Electron docs: passing null
   // suppresses the default menu and, on Windows and Linux, removes the menu bar.) Done before any window exists.
   Menu.setApplicationMenu(null);
 
   session.defaultSession.setPermissionRequestHandler(permissionRequestHandler);
   session.defaultSession.setPermissionCheckHandler(permissionCheckHandler);
 
-  // The things the window may ask for (D43, D48, D59, D61, D67, D70: every channel of the handlers, each wrapped in the sender check). They are ready before the page loads, and each one
+  // The things the window may ask for (: every channel of the handlers, each wrapped in the sender check). They are ready before the page loads, and each one
   // answers only requests from the app's own page (step 6b3). The folder picker opens on top of the app window.
-  // The default data folder (D37) is worked out here from the home folder (Electron has no name for the XDG data folder).
-  // A folder the picker returned is held until the owner answers yes (D70); `pick` is where it is held, so a reload can drop it.
+  // The default data folder is worked out here from the home folder (Electron has no name for the XDG data folder).
+  // A folder the picker returned is held until the user answers yes; `pick` is where it is held, so a reload can drop it.
   let win = null;
   const pick = createPickHolder();
   const attach = createAttachmentHolder(); // the file chosen for a signal waits here, in memory only (step 17.1g)
@@ -59,7 +59,7 @@ export async function startApp(electron, env = {}, options = {}) {
   const baseMode = folderKind(chosen ?? defaultFolder) === 'base';
   // The base of a base folder is held here (step 17.4.4); it is closed when the app quits.
   const baseHold = createBaseHold({ showOpenDialog });
-  // The automatic sync (step 17.4e, D226): the main process is the only place that gives the handlers one. It starts
+  // The automatic sync (step 17.4e): the main process is the only place that gives the handlers one. It starts
   // only when the window asks `angx:sync` for a folder whose privacy notice was accepted, and it is closed when the app
   // quits (a running session is stopped first, then sync, then the store), by the same handler that closes the base.
   // The real network is given here and only here (B12, rule 25): the defaults of the hold and the handlers take none.
@@ -96,7 +96,7 @@ export async function startApp(electron, env = {}, options = {}) {
     ipcMain.handle(channel, guard(handler));
   }
 
-  // Step 17.1d (D208, D209): the window is created hidden and useContentSize makes its size the page area. The height
+  // Step 17.1d: the window is created hidden and useContentSize makes its size the page area. The height
   // here is only where it starts: before the window is shown, fitWindow sets the real height from the whole form.
   // The usual window: width 1280, the same number as WINDOW_WIDTH in window-fit.js (a test checks the width written
   // here), and never wider than the screen.
@@ -117,7 +117,7 @@ export async function startApp(electron, env = {}, options = {}) {
   });
   win.webContents.on('will-navigate', onWillNavigate);
   win.webContents.on('will-redirect', onWillNavigate);
-  // D70: a reload or any navigation of the main frame, and a lost window process, drop the held folder. The window that asked
+  //: a reload or any navigation of the main frame, and a lost window process, drop the held folder. The window that asked
   // about it is gone, so nobody is left to answer. (Electron 44 events 'did-start-navigation' and 'render-process-gone'.)
   // Step 17.1g: the same two events let go of a file held for the attach part of Post Signal, so a file chosen before a
   // reload can never be attached to a post made after it.

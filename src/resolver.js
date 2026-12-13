@@ -1,9 +1,9 @@
 import { buildFacts, blockHash } from './partners-facts.js';
 import { scopeHeld } from './collection.js';
 
-// The resolver of Task 16 (step 16.1, D196). It reads what a client holds (the real logs of bases and nodes, as
+// The resolver of Task 16 (step 16.1). It reads what a client holds (the real logs of bases and nodes, as
 // src/partners-facts.js describes `held`) and asks the rules model (src/rules-model.js); it has no rules of its own, so
-// a writer and a reader cannot drift apart (rule 27). It shows no trust indicator (D38, Safety 6): it only answers
+// a writer and a reader cannot drift apart (rule 27). It shows no trust indicator (Safety 6): it only answers
 // what the model answers. A log that does not check is not held; a witness log that is not held does not count yet
 // (B.6.2), which the model shows as a citation that resolves to nothing.
 //
@@ -46,7 +46,7 @@ export function answerAbout(held, reader, node) {
   };
 }
 
-// ---- step 16.2, B (D196; reviewer, technical) ----
+// ---- step 16.2, B (; reviewer, technical) ----
 
 // What state the held logs are in: the length and the last block of every log, and the plain lists beside them. Two
 // held states with the same fingerprint give the same model, so a model is built once per refresh of the held logs.
@@ -113,14 +113,14 @@ export function judgeCandidate(held, candidate, targets) {
   return { verdict: seq === undefined ? null : m.model.judgment(seq), logsHeld: nodes.length };
 }
 
-// ---- step 16.2, D (D195 (8), D196): the walk and the answers, as data. The sentences come in step 16.3. ----
+// ---- step 16.2, D: the walk and the answers, as data. The sentences come in step 16.3. ----
 
 const DAY = 24 * 3600 * 1000;
 
 const builtOf = (held, reader) => (reader === undefined || reader === null ? resolve(held) : reader.model(held));
 const modelOf = (held, reader) => builtOf(held, reader).model;
 
-// The walk of one viewer (`steward`): from the places that are still starts (D195 (4)) along the standing lines, the
+// The walk of one viewer (`steward`): from the places that are still starts  along the standing lines, the
 // shortest way, each base once, the way taken shown. `answering` are the bases that answered this time; `heard` maps
 // a base to the time (milliseconds, the viewer's own clock) of the last answer from it. A base that did not answer is
 // read from the last copy of its logs the viewer holds ("last-copy", with the days since, or none if never heard
@@ -164,7 +164,7 @@ export function walkFrom(held, steward, { answering = [], heard = {}, now = Date
   };
 }
 
-// One answer about one node: one result per node (D195 (8)): the nearest hall of the walk that holds it, the steps and
+// One answer about one node: one result per node: the nearest hall of the walk that holds it, the steps and
 // the way, why it sits there (H1 to H5b as data), the "real" that count for the viewer and every warning from reached
 // critics.
 export function answerNode(held, steward, node, options = {}) {
@@ -196,7 +196,7 @@ export function answerNode(held, steward, node, options = {}) {
   return { reached: true, base: status.base, steps: status.steps, via: way.via, why, shown, warnings, words };
 }
 
-// One answer about one base: where it is on the walk, the words about it from halls the viewer reaches (D196 decision
+// One answer about one base: where it is on the walk, the words about it from halls the viewer reaches (decision
 // 2), every warning, and whether the viewer's own "not real" made it no longer a start (Q9).
 export function answerBase(held, steward, base, options = {}) {
   const model = modelOf(held, options.reader);

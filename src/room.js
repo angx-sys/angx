@@ -21,18 +21,18 @@ import { LineActs, DEFAULT_MAX_BRING_BYTES } from './room-lines.js';
 import { takeDesign, citedFromBlocks } from './design-copy.js';
 import { isPrivateHost } from './private-address.js';
 
-// The room of a base (D140 R1, ENTRY-FORMAT section 14.3 and 14.4): a plain socket on a private address, a check-in
+// The room of a base (R1, ENTRY-FORMAT section 14.3 and 14.4): a plain socket on a private address, a check-in
 // code that changes every minute, the slip, and the copies left in `room/`. It serves on 127.0.0.1 or on a private
-// address of the device (step 17.4.2, D219 (2): the base's own Wi-Fi), never the any-address and never a public one; no
+// address of the device (step 17.4.2: the base's own Wi-Fi), never the any-address and never a public one; no
 // swarm, no DHT (guard: test/guard-room-local.test.js). The trial on a second device is after the prototype.
 
 const LOCAL_HOST = '127.0.0.1';
 const MINUTE = 60000;
 const WRONG_TRIES = 5; // on one connection: it is closed and the code is changed
-const WRONG_PER_MINUTE = 10; // in the whole room, over all connections, until the minute changes (D142)
+const WRONG_PER_MINUTE = 10; // in the whole room, over all connections, until the minute changes
 const MAX_CONNECTIONS = 32;
 const MAX_CONSENT_FRAMES = 6; // on one connection (step 15A.2)
-const MAX_STAMPS = 20; // stamp requests on one connection (step B, D195)
+const MAX_STAMPS = 20; // stamp requests on one connection (step B)
 const IDLE_MS = 60000;
 // The most bytes one copy may hold, all its logs added together (step 13.6, review finding C). The longest entry the
 // schema allows (ENTRY-FORMAT section 6: every text field at its longest limit, each character taking 4 bytes) measured
@@ -41,7 +41,7 @@ const IDLE_MS = 60000;
 // ceiling: the time limit still ends a slow copy.
 const DEFAULT_MAX_COPY_BYTES = 64 * 1024 * 1024;
 
-// Six digits that change every minute, from a random secret held in memory only, never from the seed (D140 T4). The
+// Six digits that change every minute, from a random secret held in memory only, never from the seed (T4). The
 // code is the dynamic truncation of RFC 4226 section 5.3 over HMAC-SHA-512-256 (libsodium crypto_auth) of the minute
 // number, 8 bytes big-endian. The previous minute's code is also accepted.
 export class CheckInCodes {
@@ -75,7 +75,7 @@ export class CheckInCodes {
     return this.#codeFor(Math.floor(this.#now() / MINUTE));
   }
 
-  // The whole seconds until this minute's code stops being the one shown, from 60 down to 1 (step 17.4.3, D219 (1)).
+  // The whole seconds until this minute's code stops being the one shown, from 60 down to 1 (step 17.4.3).
   // It is still accepted for one more minute (checked by probe, 2026-11-29).
   timeLeft() {
     return 60 - Math.floor((this.#now() % MINUTE) / 1000);
@@ -114,7 +114,7 @@ export class Room {
   // node id -> { noise, out, session } of its newest checked-in connection (kept only in memory, R6)
   #present = new Map();
   #pendingSigns = new Map(); // receipt id -> { observed, finish }: a sign request the observed node has not answered
-  // step 15.7 (D172): copies being taken (a node at most once at a time), the turns (at most two copies at once) and
+  // step 15.7: copies being taken (a node at most once at a time), the turns (at most two copies at once) and
   // the count of new copies in the current hour (the room's own clock, as the wrong-code limit reads it; it decides
   // nobody's standing)
   #taking = new Set();
@@ -122,12 +122,12 @@ export class Room {
   #waiting = [];
   #hourBucket = -1;
   #hourCount = 0;
-  // step 15.8c (D177): the copies in flight (close() waits for them), a signal that ends them when the room
+  // step 15.8c: the copies in flight (close waits for them), a signal that ends them when the room
   // closes, and the last whole room.json this process knew (a damaged file at run time reads as this, never empty)
   #inflight = new Set();
   #closeSignal = null;
   #known = null;
-  // step 15A.2 (D184 OD2): the Steward Sigs held for a hall addition: node id -> { real_1, real_2, sig }. In memory
+  // step 15A.2 (OD2): the Steward Sigs held for a hall addition: node id -> { real_1, real_2, sig }. In memory
   // only, never written to disk, at most one for a node. Dropped when the node has been judged with it (the addition
   // is written, or it turns out not to be needed) and gone with the process when the room restarts.
   #stewardSigs = new Map();
@@ -145,7 +145,7 @@ export class Room {
 
   dropConsent(nodeId) { this.#stewardSigs.delete(nodeId); }
 
-  // What the lines need to know of the connections checked in here now (D170; the only "now", no clock): the session
+  // What the lines need to know of the connections checked in here now (; the only "now", no clock): the session
   // of a node's newest connection, whether a given connection is that one, and every node checked in with its session.
   sessionOf(nodeId) { return this.#present.get(nodeId)?.session; }
 
@@ -167,7 +167,7 @@ export class Room {
     this.codes = options.codes;
     this.lines = new LineActs(this); // step 15.5: the acts of the lines (src/room-lines.js)
     this.hall = new HallUpdate(this, { budget: options.hallBudget, enabled: options.hallUpdate }); // step 15.7
-    // step 15.7b (D174): the three logs of the bases with a standing line, kept on disk (src/partner-logs.js), and the
+    // step 15.7b: the three logs of the bases with a standing line, kept on disk (src/partner-logs.js), and the
     // replicator that keeps them and the copies up to date. The replicator (src/base-replicate.js) fills `replicator`
     // in itself; the room never makes a swarm and never imports one (R1, T5).
     this.partnerLogs = new PartnerLogs(base.dir);
@@ -177,9 +177,9 @@ export class Room {
 
   #closedNow = null;
 
-  // The two caps in force: the base steward's file if it has one, else the defaults of the options (D172 (1)).
+  // The two caps in force: the base steward's file if it has one, else the defaults of the options.
   limits() {
-    // D177 (7): a room-limits.json that is there but damaged refuses new copies (the `full` code): the defaults would
+    //: a room-limits.json that is there but damaged refuses new copies (the `full` code): the defaults would
     // raise a cap the steward had lowered
     if (roomLimitsDamaged(this.base.dir)) return { max_bytes: 0, max_copies: 0 };
     return readRoomLimits(this.base.dir, { max_bytes: this.options.maxRoomBytes, max_copies: this.options.maxCopies });
@@ -194,11 +194,11 @@ export class Room {
     closeGraceMs = 300,
     afterFirstPass = null, // only for tests: called with the cores between the two passes of a copy
     afterOpen = null, // only for tests: called with the cores of a copy as soon as they are opened, before any is taken
-    // D144: how long the observed node has to sign, and how many receipt requests one connection may make
+    //: how long the observed node has to sign, and how many receipt requests one connection may make
     receiptTimeoutMs = 10000, maxReceipts = 20,
-    // D170: the logs of another base that a client brings: how many at once, how long, how many bytes in all
+    //: the logs of another base that a client brings: how many at once, how long, how many bytes in all
     maxBrings = 2, bringTimeoutMs = 30000, maxBringBytes = DEFAULT_MAX_BRING_BYTES,
-    // D172: the caps (the base steward's file wins), the limit on new copies an hour, how many copies are taken at
+    //: the caps (the base steward's file wins), the limit on new copies an hour, how many copies are taken at
     // once, the hall update (on unless a test turns it off, and how many judgments a pass makes), and a test hook for
     // the estimate
     maxRoomBytes = DEFAULT_MAX_BYTES, maxCopies = DEFAULT_MAX_COPIES, newCopiesPerHour = DEFAULT_NEW_PER_HOUR,
@@ -207,11 +207,11 @@ export class Room {
     afterConsentKept = null,
     hallPass = true, // false: the index is built and no pass is asked at start (`base hall` writes nothing)
     listen = true, // false: no socket is opened (`base hall` reads the hall and opens no server)
-    // D185 S1 B: what one request for the logs of the hall may take: how many logs, the most entries and bytes of
+    // S1 B: what one request for the logs of the hall may take: how many logs, the most entries and bytes of
     // one, the largest block (it must fit one frame: 8 KB with its hex) and the bytes of all together
     maxHallLogs = 64, maxHallLogEntries = 500, maxHallLogBytes = 1024 * 1024, maxHallBlockBytes = 3500,
     maxHallTotalBytes = 8 * 1024 * 1024,
-    // step 17.3b.2 (D217): what a local's requests may take: how many requests on one connection, how many rows in a
+    // step 17.3b.2: what a local's requests may take: how many requests on one connection, how many rows in a
     // list, and the largest register entry a row carries (it must fit one frame with its hex)
     maxRoomAsks = MAX_ROOM_ASKS, maxRoomRows = 200, maxRoomRowBlockBytes = 3000,
   } = {}) {
@@ -227,7 +227,7 @@ export class Room {
       maxHallLogs, maxHallLogEntries, maxHallLogBytes, maxHallBlockBytes, maxHallTotalBytes,
       maxRoomAsks, maxRoomRows, maxRoomRowBlockBytes,
     };
-    // `listen: false` (D186 (4)(c), `base hall`): the room's state is read and no socket is opened at all
+    // `listen: false` ((c), `base hall`): the room's state is read and no socket is opened at all
     const server = listen ? net.createServer() : null;
     const room = new Room(base, server, store, options);
     if (server !== null) {
@@ -243,8 +243,8 @@ export class Room {
       }
       server.on('error', () => {});
     }
-    await room.#restoreList(); // D177 (3): a damaged room.json is rebuilt before anything is served from it
-    room.hall.start({ pass: hallPass }); // event 4 of D171 (12): once, when the base device starts
+    await room.#restoreList(); //: a damaged room.json is rebuilt before anything is served from it
+    room.hall.start({ pass: hallPass }); // event 4 of: once, when the base device starts
     return room;
   }
 
@@ -264,7 +264,7 @@ export class Room {
   }
 
   // The list of copies. A missing file is the normal first start (empty, or what this process last knew). A damaged
-  // file is never read as empty (D177 (3), as seen.json in D175 OD3 B): at start it is rebuilt (#restoreList);
+  // file is never read as empty (as seen.json in OD3 B): at start it is rebuilt (#restoreList);
   // while the room runs it reads as the last whole state this process knew, and the next copy writes it back whole.
   #parse() {
     try {
@@ -318,7 +318,7 @@ export class Room {
   // The design logs the room holds (public ids only, never served as a place, never announced).
   designs() { return this.#readFile().designs; }
 
-  // Written whole to a temporary file and renamed, owner-only; public ids only.
+  // Written whole to a temporary file and renamed, user-only; public ids only.
   #writeFile(state) {
     const file = path.join(this.base.dir, 'room.json');
     const temp = `${file}.${randomBytes(6).toString('hex')}.tmp`; // fresh every time (14A.6b, L1)
@@ -352,7 +352,7 @@ export class Room {
     return new Map(nodeIds.map((id) => [id, read.get(id) ?? { ok: false }]));
   }
 
-  // ---- the caps of step 15.7 (D172 (1)) ----
+  // ---- the caps of step 15.7  ----
   #hourReached() {
     const bucket = Math.floor(this.options.now() / 3600000);
     if (bucket !== this.#hourBucket) { this.#hourBucket = bucket; this.#hourCount = 0; }
@@ -403,8 +403,8 @@ export class Room {
     let wrong = 0;
     let busy = false;
     let consents = 0; // consent frames on this connection (step 15A.2)
-    let receipts = 0; // receipt requests on this connection (D144)
-    let stamps = 0; // stamp requests on this connection (step B, D195)
+    let receipts = 0; // receipt requests on this connection
+    let stamps = 0; // stamp requests on this connection (step B)
     let receiptBusy = false; // one request at a time
     let roomAsks = 0; // room requests on this connection (step 17.3b.2)
     let roomBusy = false; // one at a time
@@ -421,7 +421,7 @@ export class Room {
       try {
         if (frame.t === 'checkin') {
           if (checkinTaken) {
-            // Ended with end() so an answer already written (the slip of the first frame) still reaches the client.
+            // Ended with end so an answer already written (the slip of the first frame) still reaches the client.
             closing = true;
             noise.end();
             setTimeout(() => noise.destroy(), 1000).unref();
@@ -437,13 +437,13 @@ export class Room {
           }, () => noise.destroy());
         } else if (frame.t === 'copy' && checkedIn && !busy) {
           busy = true;
-          // D177 (1): nothing #copy does can end the room: a throw anywhere answers copy-failed
+          //: nothing #copy does can end the room: a throw anywhere answers copy-failed
           const running = this.#copy(noise, mux, nodeId, frame, out).catch(() => {
             try { out.send({ t: 'copy-failed' }); } catch { /* connection already gone */ }
           }).finally(() => { busy = false; this.#inflight.delete(running); });
           this.#inflight.add(running);
         } else if (frame.t === 'stamp' && checkedIn) {
-          // D195 (1): the base signs, while this node is connected, the fingerprint it is sent, with the node key the
+          //: the base signs, while this node is connected, the fingerprint it is sent, with the node key the
           // handshake proved, and reads nothing: a stamp for a routine check-in and for an accusation is the same act.
           // A retired base still stamps (its identity does not change). Nothing is kept.
           if (++stamps > MAX_STAMPS) {
@@ -470,7 +470,7 @@ export class Room {
           receiptBusy = true;
           this.#receipt(nodeId, frame, out).finally(() => { receiptBusy = false; });
         } else if ((frame.t === 'consent-offer' || frame.t === 'consent') && checkedIn) {
-          // step 15A.2 (D184 OD2): the Steward Sig of a consent-required node; a few frames on one connection
+          // step 15A.2 (OD2): the Steward Sig of a consent-required node; a few frames on one connection
           if (++consents > MAX_CONSENT_FRAMES) {
             refuse('consent');
             closing = true;
@@ -483,7 +483,7 @@ export class Room {
         } else if (frame.t === 'signed' && checkedIn) {
           this.#signed(nodeId, frame);
         } else if (ROOM_FRAMES.has(frame.t) && checkedIn) {
-          // step 17.3b.2 (D217): a local reads the room. Every request counts, refused or not; one at a time.
+          // step 17.3b.2: a local reads the room. Every request counts, refused or not; one at a time.
           if (++roomAsks > this.options.maxRoomAsks) {
             refuse('room');
             closing = true;
@@ -508,7 +508,7 @@ export class Room {
     });
   }
 
-  // ---- the room for a local (step 17.3b.2, D217; D206 S6 to S8; owner decisions 2 and 4 of 2026-11-29) ----
+  // ---- the room for a local (step 17.3b.2; S6 to S8; user decisions 2 and 4 of 2026-11-29) ----
   // THE ONE GATE: the node checked in on this connection (the key the handshake proved) left its copy in this room and
   // that copy holds at least one signal. Nothing a frame says changes who is asking. Every request goes through here.
   async isLocal(nodeId) {
@@ -550,7 +550,7 @@ export class Room {
 
   // `room-list`: a row for each copy left in person (never a witness log that came with one), the register entry as the
   // first block; then `room-list-done`. `room-open`: one copy left in person and the witness logs that came with it
-  // (D217: its words are read from them), then `room-open-done`. Anything else is refused with a code only.
+  // (: its words are read from them), then `room-open-done`. Anything else is refused with a code only.
   async #roomAsk(nodeId, frame, out) {
     const o = this.options;
     if (!(await this.isLocal(nodeId))) { out.send({ t: 'refused', why: 'room' }); return; }
@@ -592,7 +592,7 @@ export class Room {
     out.send({ t: 'room-open-done', count: items.length });
   }
 
-  // A receipt (ENTRY-FORMAT section 15.1, D144). The witness is the key this connection's handshake proved, never an id
+  // A receipt (ENTRY-FORMAT section 15.1). The witness is the key this connection's handshake proved, never an id
   // named in the request; a request that names another witness is refused. The observed node, if it is checked in on an
   // open connection, is sent the body and signs it by itself; the receipt is sent only after that signature checks.
   // Nothing is kept: the pending request lives in memory until it is answered or the time is up (R6).
@@ -638,7 +638,7 @@ export class Room {
   }
 
   // The signature of the node checked in here for the pair the base offered (step 15A.2). It counts only for the pair
-  // the base would use now; whether it checks is judged by the writer when the addition is made (W8 of D171). It is
+  // the base would use now; whether it checks is judged by the writer when the addition is made (W8 of). It is
   // kept in memory for that one pass.
   async #consent(nodeId, frame, out) {
     const refused = () => out.send({ t: 'refused', why: 'consent' });
@@ -709,7 +709,7 @@ export class Room {
   // whole room store, and nothing is listed in room.json unless every log passes its check.
   async #copy(noise, mux, nodeId, frame, out) {
     const fail = () => out.send({ t: 'copy-failed' });
-    // D171 (3), D166 (5): a retired base's room takes no copy of a node it does not hold; a repeat visit of a held
+    //: a retired base's room takes no copy of a node it does not hold; a repeat visit of a held
     // node is not a new copy. The check-in, the slip and the receipt are not touched, so a visit still counts.
     const held = this.left().includes(nodeId);
     if (!held) {
@@ -718,7 +718,7 @@ export class Room {
         out.send({ t: 'refused', why: 'retired' });
         return;
       }
-      // D172 (1): a full room refuses a new node before any block, and never throws an old copy away; the check-in and
+      //: a full room refuses a new node before any block, and never throws an old copy away; the check-in and
       // the slip are not touched
       const limits = this.limits();
       if (this.left().length >= limits.max_copies || this.store.sizeNow() >= limits.max_bytes) {
@@ -830,7 +830,7 @@ export class Room {
       if (outcome !== 'taken') { fail(); return; }
       this.store.finish(handle, [...witnesses, ...kept]);
       const state = await this.#record(nodeId, witnesses, kept);
-      // event 1 of D171 (12); never awaited, never throws
+      // event 1 of; never awaited, never throws
       this.hall.copyArrived({ nodeId, ids: [nodeId, ...witnesses] });
       // step 15.7b: a new copy or new witness logs are replicated from now on (never awaited, never throws)
       this.replicator?.refreshTargets().catch(() => {});
@@ -878,7 +878,7 @@ export class Room {
     // checked, and the tree hash includes the size of every root (checked in source: hypercore 11.39.0 lib/core.js
     // 503-509, hypercore-crypto 3.7.0 index.js 109-125), so a peer cannot name a smaller size than the log has.
     // The byte lengths of all the logs of the copy are added up and must stay within maxCopyBytes.
-    // The length of each log is recorded here, together with its byte length (core.info() reads both at once), and the
+    // The length of each log is recorded here, together with its byte length (core.info reads both at once), and the
     // second pass uses exactly that length: whatever a peer appends later is never downloaded, checked or counted.
     let bytes = 0;
     const pinned = [];
@@ -898,7 +898,7 @@ export class Room {
       pinned.push(info.length);
       announced.push({ byteLength: info.byteLength, length: info.length });
     }
-    // D172 (1): before any block comes, the size so far (less this folder as it is now) + 80 KB + the announced bytes
+    //: before any block comes, the size so far (less this folder as it is now) + 80 KB + the announced bytes
     // + 600 bytes for each announced entry must stay under the size cap
     const estimate = (this.options.estimateOf ?? estimateBytes)({
       sizeSoFar: this.store.sizeNow(), ownBytes: this.store.ownBytes(handle.nodeId), logs: announced,
@@ -943,7 +943,7 @@ export class Room {
     return run;
   }
 
-  // D177 (13): the sockets end, the copies in flight are told to stop and are waited for (their folders are
+  //: the sockets end, the copies in flight are told to stop and are waited for (their folders are
   // cleaned up), then the replicator is stopped, then the rest closes
   async close() {
     this.#closedNow();

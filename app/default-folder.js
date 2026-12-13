@@ -1,6 +1,6 @@
 import path from 'node:path';
 
-// The app's default data folder (D37): <XDG data home>/angx-client/data. Per the XDG Base Directory
+// The app's default data folder: <XDG data home>/angx-client/data. Per the XDG Base Directory
 // specification, XDG_DATA_HOME counts only if it is an absolute path; empty or relative means unset,
 // and the data home is then ~/.local/share. `env` and `home` are passed in so a test can supply them.
 export function defaultDataFolder(env, home) {

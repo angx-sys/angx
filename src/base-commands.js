@@ -10,11 +10,11 @@ import {
   DEFAULT_MAX_BYTES, DEFAULT_MAX_COPIES, folderBytes, readRoomLimits, setRoomLimits,
 } from './room-store.js';
 
-// The base's own commands (step 15A.2; D184, OD1 A, OD8 A, OD9 A): the room's two limits, the hall list and its check,
-// and retirement. The sentences are WORDING.md D184, D171 and D163. The base steward chooses nobody here: the hall is
-// written by the room itself (D171 (5)), and `base hall --check` only reports what the rule calls for.
+// The base's own commands (step 15A.2;, OD1 A, OD8 A, OD9 A): the room's two limits, the hall list and its check,
+// and retirement. The sentences are WORDING.md. The base steward chooses nobody here: the hall is
+// written by the room itself, and `base hall --check` only reports what the rule calls for.
 
-const MB = 1048576; // one MB is 1,048,576 bytes (reviewer, D184)
+const MB = 1048576; // one MB is 1,048,576 bytes (reviewer)
 const HEX64 = /^[0-9a-f]{64}$/;
 
 export const ROOM_SEES = 'This device sees every node that checks in. It keeps no record, but a changed program could.';
@@ -38,19 +38,19 @@ const BASE_NEEDS = 'base needs init, restore or room.';
 
 const short = (id) => id.slice(0, 8);
 
-// Going online (D185 S4 A). F20, F21 and F22 are WORDING.md D184; S-W5, S-W6 and S-W7 are D185.
-// F19 (D115 (c)) no longer shows here: it is in the network part of the notice, shown before a base is made (D224).
+// Going online (S4 A). F20, F21 and F22 are WORDING.md; S-W5, S-W6 and S-W7 are.
+// F19  no longer shows here: it is in the network part of the notice, shown before a base is made.
 export const SERVING_WARNING = 'While this base serves, anyone who knows its Base ID '
   + "can find this device's internet address.";
 const ONLINE_ASK = 'Should this base go online by itself every time it starts? Type yes or no: ';
 export const ONLINE_ON = 'This base now goes online every time it starts. You can turn this off at any time.';
-// Owner 2026-11-29 (D219 (3)): "news" became "updates".
+// User 2026-11-29: "news" became "updates".
 export const ONLINE_OFF = 'This base stays off the internet. '
   + 'Its partners will not get its updates until it goes online.';
 const NO_BOOTSTRAP = 'Nothing started. Sync needs at least one --bootstrap host:port.';
 const BAD_BOOTSTRAP = 'Nothing started. A bootstrap address looks like host:port.';
-// F36 (D192): the owner dropped "Press Enter to stop." from this sentence
-// Owner 2026-11-29 (D219 (3)): the sentence says replicate (D110 (g)).
+// F36: the user dropped "Press Enter to stop." from this sentence
+// User 2026-11-29: the sentence says replicate.
 export const ONLINE_NOTE = "The base is replicating its partners' logs and serving its own.";
 export const ONLINE_STOPPED = 'The base stopped replicating and serving.'; // S1 (17.4f)
 
@@ -95,7 +95,7 @@ export async function decideOnline({ base, given, io }) {
     writeBaseSettings(base.dir, { online: true, bootstrap });
   }
   if (online) {
-    // D186 (4)(b): the room never refuses to open over going online; with no bootstrap it opens offline and says so
+    //(b): the room never refuses to open over going online; with no bootstrap it opens offline and says so
     // in the sentence of `sync`. The kept answer stays as it is.
     if (bootstrap.length === 0) {
       io.err(`${NO_BOOTSTRAP}\n`);
@@ -106,7 +106,7 @@ export async function decideOnline({ base, given, io }) {
 }
 
 // Starts what going online means: the base keeps up with its partners' logs and serves its own three.
-// Resolves an object with stop(). The room is already open; it never touches the swarm.
+// Resolves an object with stop. The room is already open; it never touches the swarm.
 export async function startOnline(base, room, bootstrap) {
   const { BaseReplicator } = await import('./base-replicate.js');
   const { serveBase } = await import('./base-serve.js');
@@ -128,10 +128,10 @@ export async function startOnline(base, room, bootstrap) {
 
 export const HALL_FAILED = 'The hall could not be updated. It is tried again when something changes.';
 
-// What the base's own screen says while the room is open (W2 of D163, F13): once when the room becomes full, and
+// What the base's own screen says while the room is open (W2 of, F13): once when the room becomes full, and
 // once for each new failure of the hall update. Returns a function that gives the lines to print now (often
 // none). A fake room
-// with `full()` and `hall.stats.lastError` is enough, as in the hall-update tests.
+// with `full` and `hall.stats.lastError` is enough, as in the hall-update tests.
 export function roomNotices(room) {
   let saidFull = false;
   let lastSaid = null;
@@ -216,7 +216,7 @@ export function applyLimits(baseDir, { mb, n }) {
   const now = readRoomLimits(baseDir, { max_bytes: DEFAULT_MAX_BYTES, max_copies: DEFAULT_MAX_COPIES });
   const limits = { max_bytes: mb === null ? now.max_bytes : mb * MB, max_copies: n === null ? now.max_copies : n };
   setRoomLimits(baseDir, limits);
-  const copyWord = limits.max_copies === 1 ? 'copy' : 'copies'; // F23 (D192)
+  const copyWord = limits.max_copies === 1 ? 'copy' : 'copies'; // F23
   const lines = [`The room takes up to ${Math.round(limits.max_bytes / MB)} MB of copies.`,
     `The room takes up to ${limits.max_copies} ${copyWord}.`, SIZES_APPROX];
   const room = path.join(baseDir, 'room');
@@ -226,6 +226,21 @@ export function applyLimits(baseDir, { mb, n }) {
   return lines;
 }
 
+// C4 (F34): the nodes that left the hall, from the base's own collection log: each node whose last entry is
+// "removed", with the date of that entry, in the order they left. The log already holds this; nothing new is written.
+export function leftHall(blocks) {
+  const last = new Map();
+  blocks.forEach((b, position) => {
+    const body = b?.body;
+    if (body?.type !== 'collection' || (body.action !== 'added' && body.action !== 'removed')) return;
+    last.set(body.target_node_id, { action: body.action, position, ts: body.ts });
+  });
+  return [...last.entries()]
+    .filter(([, e]) => e.action === 'removed')
+    .sort((p, q) => p[1].position - q[1].position)
+    .map(([node, e]) => ({ node, date: String(e.ts).slice(0, 10) }));
+}
+
 // What the room's hall holds now, who waits for a signature, and what the rule would add or remove (nothing written).
 // `running` (step 17.4.4): the client already has the room open, so its hall is read; the command line starts a room
 // that opens no socket and closes it again.
@@ -233,7 +248,8 @@ export async function hallState(base, running = null) {
   const room = running ?? await Room.start(base, { hallUpdate: true, hallPass: false, listen: false });
   try {
     const standing = new Map();
-    for (const b of (await base.readLog('base/collection')).blocks) {
+    const collection = (await base.readLog('base/collection')).blocks;
+    for (const b of collection) {
       if (b.body?.action === 'added') standing.set(b.body.target_node_id, true);
       if (b.body?.action === 'removed') standing.delete(b.body.target_node_id);
     }
@@ -254,6 +270,9 @@ export async function hallState(base, running = null) {
         .map((s) => label(s.node, ", waits for its steward's signature"))),
       wouldAdd: await Promise.all(checked.added.map((id) => label(id, ''))),
       wouldRemove: await Promise.all(checked.removed.map((id) => label(id, ''))),
+      left: await Promise.all(leftHall(collection).map(async (l) => (
+        { label: await label(l.node, ''), date: l.date }
+      ))),
     };
   } finally {
     if (running === null) await room.close();
@@ -262,7 +281,9 @@ export async function hallState(base, running = null) {
 
 // The lines of `base hall` and of the client's hall screen, from the state above: { heading, rows, empty }.
 export function hallList(s) {
-  return { heading: HALL_HEADING, rows: [...s.standing, ...s.waiting], empty: HALL_EMPTY };
+  const list = { heading: HALL_HEADING, rows: [...s.standing, ...s.waiting], empty: HALL_EMPTY };
+  if (s.left?.length > 0) list.left = s.left; // C4 (F34): only when someone has left
+  return list;
 }
 
 // The lines of `base hall --check`: { error } for a retired base, else { lines }.
@@ -313,7 +334,7 @@ export function retireIntro(base, successor) {
   if (successor !== undefined && own.has(successor)) return { error: SUCCESSOR_SELF };
   const lines = [...RETIRE_LINES];
   if (successor !== undefined) {
-    // F35 (D192): "<base name> (<Base ID>)"; a base whose logs this base does not hold is named by the first 8
+    // F35: "<base name> (<Base ID>)"; a base whose logs this base does not hold is named by the first 8
     // characters
     const held = new PartnerLogs(base.dir).read(successor);
     const successorName = held?.identity?.[0]?.body?.name ?? short(successor);

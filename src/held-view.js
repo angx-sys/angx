@@ -1,6 +1,6 @@
 import { readHeldLogs, readHeldBase, heldBaseIds, readHeard, readForks } from './held-logs.js';
 
-// What a client holds, read back as one world for the walk (step 16.3, D196): the node logs of this folder, the
+// What a client holds, read back as one world for the walk (step 16.3): the node logs of this folder, the
 // node logs kept from the rooms it has left a copy in, the bases kept (identity, hall and lines) and the time each
 // base last answered. Nothing is fetched and nothing is trusted as it lies on disk: every log was checked when
 // read (src/held-logs.js). It judges nothing. Places come from the halls' own `added` entries, never from this
@@ -27,7 +27,7 @@ export async function loadHeld(dir, store) {
     });
     names.set(id, b.identity[0].body.name);
   }
-  // step 17.3b.1 (D206 S3, D216): the logs this steward replicates. Each one is read through the store's own
+  // step 17.3b.1 (S3): the logs this steward replicates. Each one is read through the store's own
   // check. They are kept in lists of their own and never among `held.nodes`, so the model is never given them: a
   // replicated log never reaches, never gives a word and never counts for any check. `replicatedIds` is every one
   // that read and checked (also one a hall holds as well, which is then marked); `replicated` is those no hall
@@ -47,14 +47,14 @@ export async function loadHeld(dir, store) {
       checkins: [], copies: [],
     },
     heard: readHeard(dir),
-    // step 16.4 (D199): the ids of the logs (node, or a base's three logs) of which two versions were seen
+    // step 16.4: the ids of the logs (node, or a base's three logs) of which two versions were seen
     forks: new Set(readForks(dir).keys()),
     ownIds,
     replicated,
     replicatedIds,
     baseName: (id) => names.get(id) ?? short(id),
     nodeName: (id) => registerOf(nodes.get(id) ?? replicated.get(id))?.description ?? short(id),
-    // D242: the log (operational or commons) a held node's register says, or null when none is held
+    //: the log (operational or commons) a held node's register says, or null when none is held
     nodeLog: (id) => registerOf(nodes.get(id) ?? replicated.get(id))?.log ?? null,
   };
 }

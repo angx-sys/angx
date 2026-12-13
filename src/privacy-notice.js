@@ -1,4 +1,4 @@
-// The privacy notice "What others can see" (step 17.4d, D224). The owner's sentences, exactly (answers of
+// The privacy notice "What others can see" (step 17.4d). The user's sentences, exactly (answers of
 // 2026-11-30): the command line (`angx privacy`) and the client both take them from here, so they cannot drift apart.
 // docs/PRIVACY.md holds the same sentences (a test reads them against this file).
 export const NOTICE_TITLE = 'What others can see';
@@ -9,8 +9,8 @@ const BASE_DEVICE = "A base's device sees every node that checks in. It keeps no
 const PLANNED = 'Hiding internet addresses is planned. It is not built. '
   + 'Until it is, treat your address as visible whenever sync runs.';
 
-// 17.6 (owner, 2026-12-07): the sentences are the same; they are grouped under four small headings. The numbers are the
-// owner's sheet numbers: YOUR LOGS N1 to N4, THE NETWORK N5 to N8, N15 and N12, BASES N9 to N11, YOUR SEED N13.
+// 17.6 (user, 2026-12-07): the sentences are the same; they are grouped under four small headings. The numbers are the
+// user's sheet numbers: YOUR LOGS N1 to N4, THE NETWORK N5 to N8, N15 and N12, BASES N9 to N11, YOUR SEED N13.
 export const NOTICE_GROUPS = Object.freeze([
   Object.freeze({
     heading: 'YOUR LOGS',
@@ -53,7 +53,7 @@ export const NOTICE_GROUPS = Object.freeze([
 export const NOTICE_LINES = Object.freeze(NOTICE_GROUPS.flatMap((g) => g.lines));
 
 // The network part, shown before a base is made (client set-up and `base init`). The second sentence is the base's own
-// line that was already approved (D185 F20).
+// line that was already approved (F20).
 export const BASE_NETWORK_LINES = Object.freeze([
   ADDRESS,
   "While this base serves, anyone who knows its Base ID can find this device's internet address.",

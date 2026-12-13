@@ -2,6 +2,7 @@
   "name": "angx-client",
   "version": "0.0.0",
   "private": true,
+  "license": "AGPL-3.0-or-later",
   "type": "module",
   "description": "Client for ANGX (angeliaX). Built with AI assistance, not independently audited.",
   "main": "app/start.js",

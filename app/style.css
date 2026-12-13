@@ -1,4 +1,4 @@
-/* D25 visual language, with the owner's colour and type tokens (design sheet approved 2026-10-17, D47):
+/* visual language, with the user's colour and type tokens (design sheet approved 2026-10-17):
    near-black canvas, monospace, hairline borders, no shadows. Classes only; the page has no inline style. */
 :root {
   --bg: #0f0f0f;
@@ -17,11 +17,11 @@
   --red-text: #c87a7a;
 }
 
-/* !important: classes such as .foot set display: flex, which would otherwise show an element marked hidden. */
+/* !important: classes such as.foot set display: flex, which would otherwise show an element marked hidden. */
 [hidden] { display: none !important; }
 
 html, body { margin: 0; background: var(--bg); color: var(--text); font-family: 'Courier New', Courier, monospace; font-size: 13px; line-height: 1.5; }
-/* The window has one fixed size (D52): the page is exactly as tall as the window and only the working area (main) scrolls,
+/* The window has one fixed size: the page is exactly as tall as the window and only the working area (main) scrolls,
    so the header, the footer and the error line always stay in view. */
 body { height: 100vh; display: flex; flex-direction: column; }
 header { flex: none; padding: 10px 20px; border-bottom: 1px solid var(--border); }
@@ -43,6 +43,10 @@ button { background: transparent; color: var(--amber); border: 1px solid var(--a
 button.plain { color: var(--text-dim); border-color: var(--border-mid); }
 button.small { font-size: 11px; padding: 1px 8px; margin: 0 0 0 6px; color: var(--text-dim); border-color: var(--border-mid); }
 button:disabled { opacity: 0.35; cursor: default; }
+/* F29 (user 2026-12-12): every enabled button shows when the pointer is on it, on every screen. A node row keeps its own
+   hover (.openrow below). */
+button:not(:disabled):not(.noderow):hover { background: rgba(200, 146, 42, 0.14); border-color: var(--amber); }
+button.plain:not(:disabled):hover, button.small:not(:disabled):hover { border-color: var(--amber-dim); color: var(--amber); }
 .buttons { margin-top: 12px; }
 
 .choices { max-width: 440px; }
@@ -51,13 +55,13 @@ button:disabled { opacity: 0.35; cursor: default; }
 .choice .name { display: block; color: var(--amber); }
 .choice .grey { display: block; }
 
-/* Step 17.1f (D209): the seed is drawn big and well spaced (22px, 0.14em between characters), on the seed screen and in the
+/* Step 17.1f: the seed is drawn big and well spaced (22px, 0.14em between characters), on the seed screen and in the
    retype boxes, so that it can be copied onto paper without mistakes. */
 .seed { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; max-width: 720px; margin: 0 0 16px; }
 .group { padding: 12px 14px; font-size: 22px; line-height: 1.4; background: var(--bg-panel); border: 1px solid var(--border-mid); }
 .group .n { display: block; color: var(--text-faint); font-size: 10px; }
 .group .digits { color: var(--amber); letter-spacing: 0.14em; }
-/* The seed screen is print-only (D23, D36): its grid cannot be selected. The retype boxes are typed into, so they are
+/* The seed screen is print-only: its grid cannot be selected. The retype boxes are typed into, so they are
    the one place inside the grid where text can be selected. */
 .seed { user-select: none; -webkit-user-select: none; }
 .seed input { user-select: text; -webkit-user-select: text; }
@@ -83,7 +87,7 @@ button:disabled { opacity: 0.35; cursor: default; }
 .viewhead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
 .viewhead .micro { margin: 0; }
 
-.nodelist { max-width: none; } /* D58: the list, the node view and the forms use the full working width */
+.nodelist { max-width: none; } /*: the list, the node view and the forms use the full working width */
 .listhead, .noderow { display: grid; grid-template-columns: 90px 120px 1fr 260px 70px 120px; gap: 12px; align-items: baseline; }
 .listhead { padding: 0 12px 6px; border-bottom: 1px solid var(--border); color: var(--text-faint); font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; }
 .noderow { margin-top: 6px; padding: 8px 12px; background: var(--bg-panel); border: 1px solid var(--border); }
@@ -95,10 +99,10 @@ button:disabled { opacity: 0.35; cursor: default; }
 .empty { max-width: 560px; padding: 24px; border: 1px dashed var(--border-mid); }
 .empty p:last-child { margin-bottom: 0; }
 
-/* The Register Node form (step 7f, design sheet approved 2026-10-17, D53). Boxes wrap by words and grow with their text;
+/* The Register Node form (step 7f, design sheet approved 2026-10-17). Boxes wrap by words and grow with their text;
    a description box starts two lines high and the others one line high. */
 .regform { max-width: 700px; }
-/* 17.6 (owner, 2026-12-07): the Post Signal form is as wide as the register form */
+/* 17.6 (user, 2026-12-07): the Post Signal form is as wide as the register form */
 .regform.postform { max-width: 700px; }
 .rf { margin: 0 0 11px; }
 .rfhead { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 3px; }
@@ -125,7 +129,7 @@ button:disabled { opacity: 0.35; cursor: default; }
 .card.selected .nm { color: var(--amber); }
 .card.selected .ds { color: var(--text-dim); }
 .rfhint { color: var(--text-faint); font-size: 11px; margin-top: 3px; }
-.rfnote { color: var(--text-dim); font-size: 12px; margin-top: 3px; }
+.rflead { color: var(--text-dim); font-size: 12px; margin: 2px 0 4px; }
 .rferr { color: var(--red-text); font-size: 12px; margin-top: 3px; }
 /* The attach part of the Post Signal form (step 17.1g, sheet 17.1-S1 P05 and P06). */
 .attachpart { margin: 4px 0 11px; }
@@ -144,7 +148,7 @@ button.chosen { background: rgba(200, 146, 42, 0.12); border-color: var(--amber)
 .sendline { color: var(--text-dim); font-size: 12px; margin-left: 4px; }
 .good { color: var(--green-text); }
 
-/* The openable node rows and the node view (step 8h1, D58, D60, final design sheet 8b). A row is a real button that looks
+/* The openable node rows and the node view (step 8h1, final design sheet 8b). A row is a real button that looks
    like the row; the quiet tag is dim grey, never red; the signal type tones colour the word only. */
 button.noderow { width: 100%; box-sizing: border-box; margin: 6px 0 0; padding: 8px 12px; text-align: left; font: inherit; letter-spacing: normal; color: var(--text); background: var(--bg-panel); border: 1px solid var(--border); }
 .openrow { cursor: pointer; }
@@ -172,7 +176,7 @@ button.noderow { width: 100%; box-sizing: border-box; margin: 6px 0 0; padding: 
 .kvl { align-self: baseline; color: var(--text-dim); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
 .kvv { color: var(--text); min-width: 0; overflow-wrap: anywhere; }
 .sigs { margin-bottom: 8px; }
-/* the patterns line and panel (step 17.4b, D221): every count in one grey, no tone */
+/* the patterns line and panel (step 17.4b): every count in one grey, no tone */
 .pat { margin: 10px 0; }
 .patrow { display: flex; flex-wrap: wrap; gap: 18px; align-items: baseline; }
 .patrow .micro { margin: 0; }
@@ -204,8 +208,8 @@ button.noderow { width: 100%; box-sizing: border-box; margin: 6px 0 0; padding: 
   .listhead { display: none; }
 }
 
-/* Export and import (step 10.6 and 10.7, D66, the approved sheet export-import-10-2.html): the two backup buttons in the tab row,
-   and the red blocks. Dimming reuses .locked and the disabled-button rule. */
+/* Export and import (step 10.6 and 10.7, the approved sheet export-import-10-2.html): the two backup buttons in the tab row,
+   and the red blocks. Dimming reuses.locked and the disabled-button rule. */
 .tabright { display: flex; align-items: center; }
 .tabright .idshort { margin-left: 16px; }
 .bblock { border: 1px solid var(--red); padding: 10px 14px; margin: 0 0 14px; }
@@ -214,7 +218,7 @@ button.noderow { width: 100%; box-sizing: border-box; margin: 6px 0 0; padding: 
 .bblock .bfile { color: var(--text); }
 .bblock button.small { margin: 8px 0 0; }
 
-/* The folder question (step 6.6i, D70, the approved sheet folder-question-6-4.html): a hairline box above the dimmed screen. yes and
+/* The folder question (step 6.6i, the approved sheet folder-question-6-4.html): a hairline box above the dimmed screen. yes and
    no are two plain buttons; the folder is drawn in its own row and wraps by words. */
 .pickq { border: 1px solid var(--border-mid); background: var(--bg-panel); padding: 12px 16px; margin: 0 0 14px; }
 .pqhead { color: var(--text-dim); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; margin: 0 0 8px; }
@@ -223,11 +227,11 @@ button.noderow { width: 100%; box-sizing: border-box; margin: 6px 0 0; padding: 
 .pqnote { color: var(--text-faint); font-size: 11px; margin: 0 0 4px; }
 .pickq .buttons { margin-top: 8px; }
 
-/* The library (step 9.9, D114, the approved sheet 9.9-visual.html): the second heading of the Library tab is spaced from the part
+/* The library (step 9.9, the approved sheet 9.9-visual.html): the second heading of the Library tab is spaced from the part
    above it; a replicated row is a short key and a description; the two buttons of the node view are two separate buttons with
    the 8px gap that "register" and "cancel" have, the last one on the shared right edge. */
 .micro.spaced { margin-top: 22px; }
-/* The library key row (step 9.10, D114 (c)): the label, the key in full (it wraps, it is never cut), the small button. */
+/* The library key row (step 9.10): the label, the key in full (it wraps, it is never cut), the small button. */
 .keyrow { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0 0 14px; }
 .keylabel { color: var(--text-dim); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
 .keytext { color: var(--amber); word-break: break-all; user-select: all; }

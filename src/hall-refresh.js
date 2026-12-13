@@ -5,8 +5,8 @@ import { readHeldBase, saveHeldBase, saveHeldLogs } from './held-logs.js';
 import { blockFromBytes, verifyEntries } from './log.js';
 import { MAX_BASE_LOG_ENTRIES, MAX_BASE_LOG_BYTES } from './partners.js';
 
-// The client refreshes the saved halls of its places by key (step 17.3b.1; D206 S4 and S5, the owner's answer 3 B
-// of D206, D216). Whenever the client syncs or refreshes it asks, over the swarm, for the logs it is allowed to ask
+// The client refreshes the saved halls of its places by key (step 17.3b.1; S4 and S5, the user's answer 3 B
+// of). Whenever the client syncs or refreshes it asks, over the swarm, for the logs it is allowed to ask
 // for and for nothing else.
 // THE POLITE LOCK (S5): the allowed set is every base the steward's own walk names (the halls of own places, and
 // the bases reachable from them along lines that stand, which is what the walk of src/resolver.js returns), and the
@@ -109,7 +109,7 @@ async function refreshBase(dir, id, { fetchLog, stopped }) {
     fetchLog('collection', named.collection_node_id), fetchLog('partners', named.partners_node_id),
   ]);
   if (!collection.ok || !partners.ok || stopped()) return null;
-  // the base itself answered just now: its time is noted in heard.json (step 17.5b, D198 decision 1)
+  // the base itself answered just now: its time is noted in heard.json (step 17.5b decision 1)
   const saved = saveHeldBase(dir, id, identity, collection.blocks, { partners: partners.blocks, answered: true });
   return saved.kept ? { name: named.name } : null;
 }
@@ -127,7 +127,7 @@ async function pool(jobs, limit, stopped) {
 // ID), 'collection', 'partners' (ids named by an identity entry) or 'node' (a node id). `onHall({ baseId, name })`
 // is told for each base whose three logs arrived and were kept. Resolves { bases: [ids kept], nodes: the number of
 // node logs kept }, with `tooLong: true` added when the pass ended because the held logs are over the model's limit
-// (D241). Never throws for a log that does not arrive; an error of the folder itself is the caller's.
+//. Never throws for a log that does not arrive; an error of the folder itself is the caller's.
 export async function refreshHalls(dir, store, {
   fetchLog, onHall = () => {}, stopped = () => false, limits = {},
 }) {
@@ -138,7 +138,7 @@ export async function refreshHalls(dir, store, {
   let nodes = 0;
   for (let round = 0; round < rounds && !stopped(); round++) {
     let view = await loadHeld(dir, store);
-    // D241: logs over the model's limit (D240) end the pass here, before anything is asked; the caller tells it
+    //: logs over the model's limit end the pass here, before anything is asked; the caller tells it
     let walk;
     try {
       walk = walkFrom(view.held, 'self', { heard: view.heard });

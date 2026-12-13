@@ -18,6 +18,7 @@ import { readCopies, CopiesFileError } from '../src/copies-file.js';
 import { baseNameOf, nodeViewOf, wordViews } from '../src/node-view.js';
 import { patternsOf } from '../src/patterns.js';
 import { replicateNodeId } from '../src/replicated.js';
+import { logKeyFromNodeId } from '../src/derivation.js';
 import { refreshReplicated } from '../src/client-refresh.js';
 import { plain } from '../src/query.js';
 import { rememberPass } from './answered-memory.js';
@@ -27,11 +28,11 @@ import { baseViewLines } from '../src/base-view.js';
 import { LogsTooLong, TOO_LONG_READ } from '../src/partners-facts.js';
 import { readForks } from '../src/held-logs.js';
 
-// What the init and status screens need from the core (D36 to D39).
-// Every function answers with a plain object: { ok: true, ... } or { ok: false, error }.
+// What the init and status screens need from the core.
+// Every function answers with a plain object: { ok: true,... } or { ok: false, error }.
 // The seed appears only in the reply to appInit, and never in an error message.
 
-// Requests take turns, so two arriving at once cannot fight over the data folder's lock (D39).
+// Requests take turns, so two arriving at once cannot fight over the data folder's lock.
 let tail = Promise.resolve();
 function inTurn(job) {
   const result = tail.then(job);
@@ -39,10 +40,10 @@ function inTurn(job) {
   return result;
 }
 
-// The one open store that sync and every action share (step 17.4e, D226). It exists only while the client's sync hold
+// The one open store that sync and every action share (step 17.4e). It exists only while the client's sync hold
 // (app/sync-hold.js) has sync running for that folder; the default is none, and then every request opens and closes the
 // folder itself, as before. `shared` is { dir, store, around }: the store's close does nothing (the hold closes
-// it), and `around(job)` stops sync before a job that opens a second handle on a served drive (D178 (13)) and
+// it), and `around(job)` stops sync before a job that opens a second handle on a served drive  and
 // starts it again after. Only the client's main process sets it.
 let shared = null;
 export function setSharedStore(record) {
@@ -63,21 +64,21 @@ export function quietly(dir, job) {
   return record === null ? job() : record.around(job);
 }
 
-// An error text for the window when the data folder could not be opened (D72): a sentence of its own for a moved or copied folder
+// An error text for the window when the data folder could not be opened: a sentence of its own for a moved or copied folder
 // and for a path under a file, otherwise the one plain sentence. Nothing of the core's or the system's words goes after it.
 function unusable(e) {
-  if (e instanceof LogsTooLong) return { ok: false, error: TOO_LONG_READ }; // D241: the approved read sentence alone
+  if (e instanceof LogsTooLong) return { ok: false, error: TOO_LONG_READ }; //: the approved read sentence alone
   if (isMovedOrCopied(e)) return { ok: false, error: MOVED_OR_COPIED_APP };
   if (isPathUnderFile(e)) return { ok: false, error: PATH_UNDER_FILE_APP };
   if (isFolderHeld(e)) return { ok: false, error: FOLDER_HELD };
   return { ok: false, error: DATA_FOLDER_UNUSABLE };
 }
 
-// ---- nodes (step 7, D48): the node list and the Register Node form ----
+// ---- nodes (step 7): the node list and the Register Node form ----
 // Every error text for the window: plain, with anything that looks like a 64-character key removed.
 const hideKeys = (text) => String(text).replace(/[0-9a-f]{64}/gi, '[hidden]');
 
-// ---- names for the node view and the places (step 17.2, D212) ----
+// ---- names for the node view and the places (step 17.2) ----
 const shortOf = (id) => id.slice(0, 8);
 
 // (baseNameOf, the witness words and the node view itself are in src/node-view.js, shared with the room, step 17.3b.2)
@@ -111,7 +112,7 @@ async function witnessWordsOf(store, dir, nodeId) {
   }
 }
 
-// The patterns of a node (step 17.4b, D221), counted by src/patterns.js from the logs this folder holds.
+// The patterns of a node (step 17.4b), counted by src/patterns.js from the logs this folder holds.
 // A log whose check failed gets none, and a read that fails shows none and never hides the node.
 // Names from other logs are cleaned.
 async function patternsFor(store, nodeId, blocks, valid) {
@@ -173,7 +174,7 @@ export function appPlacesView(dir) {
         throw e;
       }
       const ownList = await store.list();
-      // 17.5d.2a (D234): the names shown are cleaned (a slip's node can be one whose log another steward wrote)
+      // 17.5d.2a: the names shown are cleaned (a slip's node can be one whose log another steward wrote)
       const named = async ({ body }) => ({
         ts: body.ts, nodeName: plain(await nodeNameOf(store, ownList, body.node_id)),
       });
@@ -191,7 +192,7 @@ export function appPlacesView(dir) {
   });
 }
 
-// Every node of both logs, operational first (D48). Only short ids leave the core. A damaged identity log does not hide
+// Every node of both logs, operational first. Only short ids leave the core. A damaged identity log does not hide
 // the nodes (Constraint 8); a folder with no identity simply has none.
 export function appListNodes(dir) {
   return inTurn(async () => {
@@ -218,7 +219,7 @@ export function appListNodes(dir) {
           logCheck: n.valid ? 'PASS' : 'FAILED',
         })),
       };
-      // D86: the window is told that a log is missing from a series, never which one (D50). Absent when there is no gap.
+      //: the window is told that a log is missing from a series, never which one. Absent when there is no gap.
       if ((await store.seriesGaps()).length > 0) reply.gap = true;
       return reply;
     } catch (e) {
@@ -228,13 +229,99 @@ export function appListNodes(dir) {
     }
   });
 }
-// What the core says when the identity log is missing or does not verify (src/store.js); the app shows IDENTITY_FAILED_APP for it (D72 c2).
+// What the core says when the identity log is missing or does not verify (src/store.js); the app shows IDENTITY_FAILED_APP for it (c2).
 const CORE_NO_IDENTITY = 'No valid identity log: run init first';
 const NODE_NAME = /^(op|cm)\/(0|[1-9][0-9]*)$/;
 
-// One node for the node view (step 8, D58, D59). The window names it by the log name that listNodes carried; only short
+// One node for the node view (step 8). The window names it by the log name that listNodes carried; only short
 // ids leave the core. Order of refusals: the name, then the folder, then the node. A refusal touches nothing.
 // An entry that does not read as a signal is left out; logCheck says FAILED when the log does not verify.
+// C2 (F15): a signal of the steward's own node that names a file gets `file: { size }`, the real size of the
+// file as the own drive holds it (null when the drive cannot give it). Other signals get no such key. The drive
+// is read with sync stopped around the read, and only when some signal names a file.
+async function addFileSizes(dir, store, name, blocks, signals) {
+  const named = signals.filter((s) => {
+    const body = blocks[s.seq]?.body;
+    return typeof body?.attachment_hash === 'string' && Number.isSafeInteger(body.attachment_version);
+  });
+  if (named.length === 0) return;
+  await quietly(dir, async () => {
+    for (const s of named) {
+      const body = blocks[s.seq].body;
+      const bytes = await store.readAttachment(name, body.attachment_version, body.attachment_hash);
+      s.file = { size: bytes === null ? null : bytes.length };
+    }
+  });
+}
+
+// C2 (F17): what the node view knows about a node's "built from", or null when it has none. A node id is told
+// from a link; for a node id the answer says whether the node is one of this folder's own nodes (its log name, short id
+// and description, so the window can open it). Nothing is fetched.
+// C4 (F17): a node replicated here (a copy on this machine) is held too, as a copy: it opens read-only.
+const NODE_ID = /^[0-9a-f]{64}$/;
+
+// What this folder holds of a node id: an own node (`own` is its log name) or a replicated copy (`blocks`), else null.
+async function heldInfo(store, id) {
+  const own = (await store.list()).find((n) => n.nodeId === id);
+  if (own !== undefined) return { own: own.name, description: own.description ?? '', blocks: null };
+  const keys = await store.replicated();
+  if (!keys.includes(id) && !keys.includes(logKeyFromNodeId(id))) return null;
+  const got = await store.readReceivedByNodeId(id).catch(() => ({ ok: false }));
+  const register = got.ok ? got.blocks?.[0]?.body : null;
+  if (register?.type !== 'register' || typeof register.description !== 'string') return null;
+  return { own: null, description: plain(register.description), blocks: got.blocks };
+}
+
+async function builtFromViewOf(store, builtFrom) {
+  if (typeof builtFrom !== 'string' || builtFrom === '') return null;
+  if (NODE_ID.test(builtFrom)) {
+    const info = await heldInfo(store, builtFrom);
+    if (info === null) return { kind: 'node', held: null };
+    const held = { name: info.own, shortId: builtFrom.slice(0, 8), description: info.description };
+    if (info.own === null) held.copy = true;
+    return { kind: 'node', held };
+  }
+  if (/^(https?|hyper):\/\//.test(builtFrom)) return { kind: 'link' };
+  return { kind: 'text' };
+}
+
+// Every string inside a view, cleaned of control characters (a copy comes from someone else's log).
+function cleanedView(value) {
+  if (typeof value === 'string') return plain(value);
+  if (Array.isArray(value)) return value.map(cleanedView);
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, cleanedView(v)]));
+  }
+  return value;
+}
+
+// C4 (F17): the node view of a replicated copy held here, read-only. Nothing is fetched.
+export function appShowCopy(dir, id) {
+  if (typeof id !== 'string' || !NODE_ID.test(id)) return Promise.resolve({ ok: false, error: NOTHING_CHANGED });
+  return inStoreTurn(dir, async (store) => {
+    // The log check is the one the core runs on a replicated log (readReceivedByNodeId: the received core's own check,
+    // the signer, and every entry): the node view says PASS only from that answer, and a copy that fails shows nothing.
+    const keys = await store.replicated();
+    if (!keys.includes(id) && !keys.includes(logKeyFromNodeId(id))) return { ok: false, error: NOTHING_CHANGED };
+    const got = await store.readReceivedByNodeId(id).catch(() => ({ ok: false }));
+    if (got.ok !== true || got.blocks?.[0]?.body?.type !== 'register') return { ok: false, error: NOTHING_CHANGED };
+    const log = got.blocks[0].body.log === 'commons' ? 'commons' : 'operational';
+    const view = nodeViewOf({
+      blocks: got.blocks, valid: got.ok === true, nodeId: id, log, inLibrary: false, witnessWords: [],
+    });
+    return view.ok ? { ok: true, node: cleanedView(view.node) } : { ok: false, error: NOTHING_CHANGED };
+  });
+}
+
+// C4 (F31): the description of a node id held here (an own node or a replicated copy), or null.
+export function appDescribeNode(dir, id) {
+  if (typeof id !== 'string' || !NODE_ID.test(id)) return Promise.resolve({ ok: false, error: NOTHING_CHANGED });
+  return inStoreTurn(dir, async (store) => {
+    const info = await heldInfo(store, id);
+    return { ok: true, description: info === null ? null : info.description };
+  });
+}
+
 export function appShowNode(dir, name) {
   if (typeof name !== 'string' || !NODE_NAME.test(name)) return Promise.resolve({ ok: false, error: 'node: is not a node of this identity' });
   return inTurn(async () => {
@@ -248,16 +335,22 @@ export function appShowNode(dir, name) {
     try {
       const { blocks, valid } = await store.readNode(name);
       if (blocks.length === 0) return { ok: false, error: 'node: is not registered' };
-      // D114 (e): whether the node is in the library decides which button the node view offers. A damaged file
+      //: whether the node is in the library decides which button the node view offers. A damaged file
       // reads as no.
       const inLibrary = readLibrarySettings(dir).nodes.includes(store.nodeId(name));
       // the view itself is src/node-view.js, which the nodes of a room are shown with too (step 17.3b.2)
-      return nodeViewOf({
+      const shown = nodeViewOf({
         blocks, valid, nodeId: store.nodeId(name), log: name.startsWith('cm/') ? 'commons' : 'operational', inLibrary,
         witnessWords: await witnessWordsOf(store, dir, store.nodeId(name)),
-        forked: readForks(dir).has(store.nodeId(name)), // step 17.3b.4 (D199): a second version of this log was seen
-        patterns: await patternsFor(store, store.nodeId(name), blocks, valid), // step 17.4b (D221)
+        forked: readForks(dir).has(store.nodeId(name)), // step 17.3b.4: a second version of this log was seen
+        patterns: await patternsFor(store, store.nodeId(name), blocks, valid), // step 17.4b
       });
+      if (shown.ok === true) {
+        await addFileSizes(dir, store, name, blocks, shown.node.signals);
+        const view = await builtFromViewOf(store, shown.node.registration.builtFrom);
+        if (view !== null) shown.node.builtFromView = view;
+      }
+      return shown;
     } catch (e) {
       return unusable(e);
     } finally {
@@ -267,12 +360,12 @@ export function appShowNode(dir, name) {
 }
 const REGISTER_KEYS = ['log', 'node_type', 'description', 'location', 'contact', 'curation', 'built_from'];
 
-// Registers a node with exactly the answers the form can give (D48): only those keys are copied, so a window can never
+// Registers a node with exactly the answers the form can give: only those keys are copied, so a window can never
 // supply type, seq, ts, node_id or prev. The core checks every answer again and signs the entry.
 export function appRegisterNode(dir, fields) {
   return inTurn(async () => {
     const answers = {};
-    // The answer to the library question (D114 (d)): only "yes" or "no" counts, and it is never signed.
+    // The answer to the library question: only "yes" or "no" counts, and it is never signed.
     let library = null;
     if (fields !== null && typeof fields === 'object' && !Array.isArray(fields)) {
       for (const key of REGISTER_KEYS) if (Object.hasOwn(fields, key)) answers[key] = fields[key];
@@ -296,7 +389,7 @@ export function appRegisterNode(dir, fields) {
           reply.library = 'added';
         } catch (e) {
           if (e.code !== 'LIBRARY_DAMAGED') throw e;
-          reply.library = 'not-added'; // registered, and the settings could not be read (D114 (f))
+          reply.library = 'not-added'; // registered, and the settings could not be read 
         }
       }
       if (library !== null) reply.libraryOn = readLibrarySettings(dir).on;
@@ -311,8 +404,8 @@ export function appRegisterNode(dir, fields) {
   });
 }
 
-// ---- the library (step 9.9, D114) ----
-// Only short ids leave the core (D48), and no log name: the window names a node by the log name that listNodes carried.
+// ---- the library (step 9.9) ----
+// Only short ids leave the core, and no log name: the window names a node by the log name that listNodes carried.
 
 // The words for a refused change: the settings could not be read, or another program holds the folder, or the
 // core's own sentence for a node that is not there.
@@ -347,12 +440,12 @@ export function appLibraryView(dir) {
             location: n.location,
             signalCount: n.signalCount,
           })),
-          // 17.5d.2a (D234): the description of a replicated node is another steward's text, shown through `plain`
+          // 17.5d.2a: the description of a replicated node is another steward's text, shown through `plain`
           replicated: v.replicated.map((r) => ({
             shortKey: r.key.slice(0, 8),
             description: typeof r.description === 'string' ? plain(r.description) : r.description,
           })),
-          // The library key goes to the window only while the library is on (D114 (c)); the core omits it when off.
+          // The library key goes to the window only while the library is on; the core omits it when off.
           ...(typeof v.key === 'string' ? { key: v.key } : {}),
         },
       };
@@ -388,7 +481,7 @@ export function appLibrarySetOn(dir, on) {
 }
 
 // Adds a node to the library or takes it out. The reply says whether the switch is on, which decides the note.
-// ---- the tab "replicated" (step 17.3b.3, D217; D209 (6); D213 (5)) ----
+// ---- the tab "replicated" (step 17.3b.3;;) ----
 // The window sends typed form text (a node id: public) or a row's number and one answer; never a key or a
 // path. Rows are
 // numbered by their place on the list to replicate. Every sentence is one that exists already (the replicate refusals,
@@ -440,7 +533,7 @@ export function appReplicatedView(dir) {
 
 export function appReplicateNode(dir, typed) {
   return inStoreTurn(dir, async (store) => {
-    // step 17.5b (owner decision 1 A): sync reads the list to replicate only when it starts, so it is stopped
+    // step 17.5b (user decision 1 A): sync reads the list to replicate only when it starts, so it is stopped
     // around the act and starts again by itself: the node added now is copied while sync runs
     const done = await quietly(dir, () => replicateNodeId(store, typed));
     return done.ok ? { ok: true } : { ok: false, error: done.sentence };
@@ -472,7 +565,7 @@ export function appSetLibraryReplicated(dir, index, inLibrary) {
   }, libraryRefusal);
 }
 
-// The one network act of the client (owner decision 1 A): pressed by the steward, never by itself. `network` is
+// The one network act of the client (user decision 1 A): pressed by the steward, never by itself. `network` is
 // { bootstrap } for the test network or { publicNetwork: true } for the real one; main.js gives the real one. With none
 // given there is no network: the refresh refuses to start (B12, rule 25).
 export function appRefreshReplicated(dir, network = {}) {
@@ -480,12 +573,12 @@ export function appRefreshReplicated(dir, network = {}) {
     // the pass of this press is remembered for the search too (step 17.5b)
     const refresh = { ...(network.refresh ?? {}), onPass: (r) => rememberPass(dir, r.bases) };
     const done = await quietly(dir, () => refreshReplicated(store, { ...network, refresh }));
-    if (done.tooLong === true) return { ok: false, error: TOO_LONG_READ }; // D241
+    if (done.tooLong === true) return { ok: false, error: TOO_LONG_READ }; //
     return { ok: true, ...done };
   });
 }
 
-// The bases of the places tab (step 17.3b.4, D218, owner decision 4 A): the bases where a copy was left (copies.json)
+// The bases of the places tab (step 17.3b.4, user decision 4 A): the bases where a copy was left (copies.json)
 // that this device also holds, by name. The Base IDs go to the main process only; the window is given numbers.
 export function appBases(dir) {
   return inStoreTurn(dir, async (store) => {
@@ -542,7 +635,7 @@ export function appLibrarySetNode(dir, name, inLibrary) {
   });
 }
 
-// The fields the Register Node form can check (D48). `log` is decided by the tab, never by a form field.
+// The fields the Register Node form can check. `log` is decided by the tab, never by a form field.
 const FORM_FIELDS = ['node_type', 'description', 'location', 'contact', 'curation', 'built_from'];
 const LOGS = ['operational', 'commons'];
 
@@ -560,7 +653,7 @@ export function appCheckRegisterField(field, value, log) {
   return result.ok ? { ok: true } : { ok: false, message: result.message };
 }
 
-// The same for the Post Signal form (D61 item 1): only signal_type and message are typed answers; the successor is a choice
+// The same for the Post Signal form (item 1): only signal_type and message are typed answers; the successor is a choice
 // and is checked inside the post. No `known` is passed, so neither field's check depends on another answer.
 // Order of refusals: the field, then the value type, then the core's own text. Nothing here touches a data folder.
 const SIGNAL_FORM_FIELDS = ['signal_type', 'message'];
@@ -575,8 +668,8 @@ export function appCheckSignalField(field, value) {
   return result.ok ? { ok: true } : { ok: false, message: result.message };
 }
 
-// The nodes a retiring node may name as its successor (D57, D61 item 3): this identity's own nodes from both logs, operational
-// first, without the node itself, retired nodes or nodes whose log fails its check. `items` is Store.list(), which only holds
+// The nodes a retiring node may name as its successor (item 3): this identity's own nodes from both logs, operational
+// first, without the node itself, retired nodes or nodes whose log fails its check. `items` is Store.list, which only holds
 // names with entries.
 function successorChoicesOf(items, name) {
   return items
@@ -589,8 +682,8 @@ function successorChoicesOf(items, name) {
     }));
 }
 
-// Order of refusals (D61): the name, then the folder, then the node. A refusal touches nothing. The window sends back a
-// choice's `name`, and never draws it (D50); no sentence here holds a log name or a key.
+// Order of refusals: the name, then the folder, then the node. A refusal touches nothing. The window sends back a
+// choice's `name`, and never draws it; no sentence here holds a log name or a key.
 export function appListSuccessorChoices(dir, name) {
   if (typeof name !== 'string' || !NODE_NAME.test(name)) return Promise.resolve({ ok: false, error: 'node: is not a node of this identity' });
   return inTurn(async () => {
@@ -615,8 +708,8 @@ export function appListSuccessorChoices(dir, name) {
   });
 }
 
-// A sentence from the core that still reaches the window (D61): 64-character keys shown as [hidden], and a log name such as
-// "op/0" replaced by "node" (D50). A service export only, not a bridge function.
+// A sentence from the core that still reaches the window: 64-character keys shown as [hidden], and a log name such as
+// "op/0" replaced by "node". A service export only, not a bridge function.
 export function plainCoreSentence(text) {
   return hideKeys(text).replace(/\b(op|cm)\/\d+\b/g, 'node');
 }
@@ -625,7 +718,7 @@ const NOT_A_CHOICE = 'successor_node_id: is not one of the successor choices';
 // What Store.signal says when it refuses a node on its own (src/store.js #loadForSignal).
 const CORE_SIGNAL_REFUSAL = /register it first|refusing to append/;
 
-// Posts one signal (D61 item 2). Order of refusals: the name (a), the folder (b), the node (c), a damaged log (d), a retired
+// Posts one signal (item 2). Order of refusals: the name (a), the folder (b), the node (c), a damaged log (d), a retired
 // node (e), the fields (f), the successor against the choices as they are now (g). A refusal touches nothing and no sentence
 // holds a log name or a key. Only signal_type, message and successor are read from `fields`, each only as the window's own
 // key: attachment, resolved_via and anything else are never looked at. The successor is a choice's name; the full id is
@@ -681,7 +774,7 @@ export function appPostSignal(dir, name, fields, attachment) {
       await store.checkSignal(name, { ...entry, ...STAND_IN_ATTACHMENT });
       const ready = prepareAttachment(attachment);
       if (!ready.ok) return { ok: false, error: ready.error };
-      // D178 (13): a second handle on a drive that sync serves stalls, for the put and for the read that checks
+      //: a second handle on a drive that sync serves stalls, for the put and for the read that checks
       // the file when the signal is written (checked by probe, 17.4e). So both are done with sync stopped around them.
       const refused = await quietly(dir, async () => {
         let stored;
@@ -721,7 +814,7 @@ export function appStatus(dir) {
       store = await Store.open(dir);
     } catch (e) {
       if (e.code === 'ENOENT') return { ok: true, state: 'no-identity' };
-      // Step 17.4.4 (D219, owner decision 2 A): a folder that holds a base is opened in base mode, never as a steward's
+      // Step 17.4.4 (user decision 2 A): a folder that holds a base is opened in base mode, never as a steward's
       if (e.code === 'EBASEFOLDER') return { ok: true, state: 'base' };
       return unusable(e);
     }
@@ -767,9 +860,9 @@ export function appInit(dir, clientType) {
   });
 }
 
-// ---- export and import of backups (step 10.5, D65, D66, D67) ----
+// ---- export and import of backups (step 10.5) ----
 // The folder arrives from the main process, never from the window. Replies hold no path, no key, no log name and none of the
-// system's own words: a node is named by its description, a backup file by its file name (D50).
+// system's own words: a node is named by its description, a backup file by its file name.
 
 const DATA_FOLDER_UNUSABLE = 'Could not use the data folder (it may be damaged or unreadable).';
 
@@ -791,8 +884,8 @@ async function describeLog(store, name) {
   }
 }
 
-// Writes every log of the data folder into the folder the owner picked. `saved` counts files; a log that could not be saved
-// is listed by file name and node description (D67).
+// Writes every log of the data folder into the folder the user picked. `saved` counts files; a log that could not be saved
+// is listed by file name and node description.
 export function appExportBackup(dir, destination) {
   return inTurn(async () => {
     const store = await openForBackup(dir);
@@ -810,15 +903,18 @@ export function appExportBackup(dir, destination) {
         return { ok: false, error: DATA_FOLDER_UNUSABLE };
       }
       const saved = result.written.length;
-      // step 17.3b.3 (D216 (9)): the logs kept from other places go into the backup too, as `export` does; no new line
+      // step 17.3b.3: the logs kept from other places go into the backup too, as `export` does; no new line
       // is said, and a failure leaves the backup of the identity and nodes as it is (held/ is rebuilt at
       // the next visit)
       if (saved > 0) {
         try { copyHeld(dir, destination); } catch { /* rebuilt at the next visit */ }
       }
-      // D86: with a gap the reply says so (never which log, D50); without one it keeps exactly its old shape.
+      //: with a gap the reply says so (never which log); without one it keeps exactly its old shape.
+      // C2 (F19): the restore line names design files when the backup holds one, as the command line does (A27)
+      const designs = result.written.some((w) => w.name.startsWith('ds/'));
       if (result.failed.length === 0) {
-        return gap ? { ok: true, canceled: false, saved, total: saved, notSaved: [], gap: true } : { ok: true, canceled: false, saved };
+        if (gap) return { ok: true, canceled: false, saved, total: saved, notSaved: [], gap: true };
+        return designs ? { ok: true, canceled: false, saved, designs: true } : { ok: true, canceled: false, saved };
       }
       const notSaved = [];
       for (const f of result.failed) {
@@ -837,7 +933,7 @@ export function appExportBackup(dir, destination) {
   });
 }
 
-// Imports the given backup files in the order given, and stops at the first refusal (D67). `files` comes from the main
+// Imports the given backup files in the order given, and stops at the first refusal. `files` comes from the main
 // process. Nothing from a refused file is written; the files after it are not tried.
 export function appImportBackup(dir, files) {
   return inTurn(async () => {
@@ -861,7 +957,7 @@ export function appImportBackup(dir, files) {
           };
         }
       }
-      // step 17.3b.3 (D216 (9)): what the backup folder keeps from other places comes back too, each file
+      // step 17.3b.3: what the backup folder keeps from other places comes back too, each file
       // checked again as it
       // is read; a failure leaves the import as it was (rebuilt at the next visit)
       if (files.length > 0) {

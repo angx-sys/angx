@@ -11,12 +11,12 @@ import { HOLDS_A_STEWARD, folderKind } from './store.js';
 import { parseBaseExport } from './transfer.js';
 import { ownCore } from './own-core.js';
 
-// A base (D140, ENTRY-FORMAT section 14): its own seed, never a person's, and three logs, each with its own key derived
+// A base (ENTRY-FORMAT section 14): its own seed, never a person's, and three logs, each with its own key derived
 // from that seed: base/identity, base/collection, base/partners. The data folder of a base holds `seed`, a marker file
 // `kind` with the word base, and the Corestore. This file only makes, opens and restores a base and writes its identity
 // entry; the room, the slip and the check-in are built in step 13.5.
 
-// D140 line 38, approved 2026-11-06.
+// line 38, approved 2026-11-06.
 export const LOGS_NOT_HERE = "This base's logs are not here yet. "
   + 'Copy them back from a partner first. Nothing was written.';
 
@@ -27,7 +27,7 @@ export const NOT_A_FOLDER = 'this path is a file, not a folder; pick or create a
 export const NO_BASE_HERE = 'no base found in this folder';
 export const TWO_FILES_SAME_LOG = 'Restore refused: two files are for the same log. Give one file for each log.';
 
-// Step 17.5d.2b (D235, part 6 review A2; W6 approved by the owner 2026-12-06). A base folder is finished only when the
+// Step 17.5d.2b (part 6 review A2; W6 approved by the user 2026-12-06). A base folder is finished only when the
 // file `complete` is in it. It is written last, after every entry is stored, the logs are closed and the store's
 // write-ahead log is flushed, by a temporary file and a rename. A base folder without it was stopped half way: it is
 // refused, and nothing in it is written or deleted.
@@ -117,7 +117,7 @@ export class Base {
     this.baseId = deriveBaseSigner(seed, 'base/identity').pub;
   }
 
-  // A new seed: 32 random bytes from libsodium. The only way a base gets a seed (D140, owner answer of 2026-11-06).
+  // A new seed: 32 random bytes from libsodium. The only way a base gets a seed (user answer of 2026-11-06).
   static newSeed() {
     const seed = Buffer.alloc(32);
     sodium.randombytes_buf(seed);
@@ -136,7 +136,7 @@ export class Base {
 
   // New data folder: build and sign the identity entry in memory (so a refused form leaves nothing behind), then write
   // the marker, the seed and the one entry. `form` holds name and location (both required), description and contact.
-  // `options.seed` is only for the seed that the caller made with Base.newSeed() in the same run (the CLI shows it and
+  // `options.seed` is only for the seed that the caller made with Base.newSeed in the same run (the CLI shows it and
   // makes the person type it back before anything is written); it must be exactly a 32-byte Buffer. No option, prompt
   // or file of the command line supplies it. Without it, init makes its own.
   static async init(dir, form = {}, options = {}) {
@@ -204,7 +204,7 @@ export class Base {
     await core.close();
     const signer = deriveBaseSigner(this.seed, name);
     let valid = false;
-    // D169: the collection and partner logs hold their own entry types since step 15.3; every entry must be signed by
+    //: the collection and partner logs hold their own entry types since step 15.3; every entry must be signed by
     // this log's own key, and an empty log is not valid (there is nothing to check or export).
     const kind = { 'base/identity': 'base', 'base/collection': 'collection', 'base/partners': 'partners' }[name];
     try {
@@ -214,7 +214,7 @@ export class Base {
     return { name, blocks, valid };
   }
 
-  // Add one entry to the collection or partner log (D169). The entry is checked and signed by Log, with this log's own
+  // Add one entry to the collection or partner log. The entry is checked and signed by Log, with this log's own
   // key, and added to the Corestore. One at a time, in the order asked: a second call waits for the first. The
   // identity log never takes another entry. Throws what Log throws (a SchemaError for an entry that does not pass),
   // writing nothing.

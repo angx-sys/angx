@@ -1,7 +1,7 @@
 import { canonicalize } from './log.js';
 import { sign, verify, blake2b256 } from './crypto.js';
 
-// The stamp (ENTRY-FORMAT section 15.2 as step B writes it, D195 (1)): what a base signs, while a node is
+// The stamp (ENTRY-FORMAT section 15.2 as step B writes it): what a base signs, while a node is
 // connected to it, over the fingerprint of an entry the node is about to write. One block {body, sig}, signed by
 // the base/identity key over "angx/stamp/v1" + 0x00 + canonical(body), where body is
 // { type: 'stamp', base_id, node_id, fp }. `node_id` is the node key the base checked on that connection; `fp` is

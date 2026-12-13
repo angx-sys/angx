@@ -10,7 +10,7 @@ const io = {
   ask: terminal.ask,
   askSecret: terminal.askSecret,
   inputEnded: terminal.inputEnded,
-  // base init needs a real terminal: the seed must not reach a file or a pipe, and is wiped from the screen (D140, T5).
+  // base init needs a real terminal: the seed must not reach a file or a pipe, and is wiped from the screen (T5).
   isTerminal: Boolean(process.stdin.isTTY && process.stdout.isTTY),
   clearScreen: () => process.stdout.write(CLEAR_SCREEN_AND_HISTORY),
 };

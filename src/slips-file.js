@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { checkSlip } from './slip.js';
 
-// slips.json (ENTRY-FORMAT 14.3, D150 (3)): the slips a person's client holds, a JSON list of slip blocks
+// slips.json (ENTRY-FORMAT 14.3): the slips a person's client holds, a JSON list of slip blocks
 // {body, sig}. Local only: never synced, never announced, not in a backup. No expiry and no cap. It is written whole
 // through a temporary file and a rename with mode 0600. A file that cannot be read, or that is not a list of valid
 // slips, is never overwritten: the caller stops with the A14 sentence.
@@ -53,7 +53,7 @@ function writeWhole(dir, list) {
   renameSync(temporary, fileOf(dir));
 }
 
-// Forgets the slips of one base (baseId, 64 lowercase hex) or, with none given, every slip (step 14A.6, D155).
+// Forgets the slips of one base (baseId, 64 lowercase hex) or, with none given, every slip (step 14A.6).
 // A slip already inside a "not real" stays in that entry: only this file changes. Nothing is written when
 // nothing is forgotten.
 // A file that cannot be read throws SlipsFileError and is not touched. Resolves { forgotten: <how many> }.

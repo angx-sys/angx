@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 
-// copies.json (step 15A.2, owner 2026-11-16): the copies a steward's client left in person, a JSON list of
+// copies.json (step 15A.2, user 2026-11-16): the copies a steward's client left in person, a JSON list of
 // { base_id, node, date }, nothing more. It is the client's own record that Store.home takes as `copiesLeft`: a slip
 // alone is not enough, and a base whose room refused the copy is not in it. Local only: never synced, never announced,
 // not in a backup. It is a map of the steward's places, so it belongs to the data at rest of Task 17A. Written whole
@@ -41,7 +41,7 @@ export function readCopies(dir) {
   return list;
 }
 
-// Starts a new, empty list beside a damaged one (D186, N5): the damaged copies.json is renamed beside itself, to a
+// Starts a new, empty list beside a damaged one: the damaged copies.json is renamed beside itself, to a
 // new name with the date (`copies.json.damaged-<date>`, and `-2`, `-3` if that name is taken), nothing is deleted,
 // and an empty list is written.
 // Refuses, and changes nothing, unless the file is there and cannot be read.

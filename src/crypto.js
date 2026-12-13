@@ -46,7 +46,7 @@ export function blake2b256(dataHex) {
   return hash.toString('hex');
 }
 
-// The check behind "type the whole seed back from the paper" (D140, E4). `typed` is what the person typed; spaces and
+// The check behind "type the whole seed back from the paper". `typed` is what the person typed; spaces and
 // line breaks (the screen shows the seed in groups of eight) and capital letters are ignored. True only when it is the
 // same 64 hex characters as `seedHex`. Anything that is not text, not hex or not the right length is false and never
 // throws. The comparison is libsodium's constant-time sodium_memcmp (sodium-native/index.js 104-109); it throws for

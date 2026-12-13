@@ -16,21 +16,21 @@ import { checkWitnessProofs } from './witness-proof.js';
 import { seeNumber } from './steward-flow.js';
 import { plain } from './query.js';
 
-// Step 17.5d.2a (D234): every name and message that comes from another steward's log or from a base is shown
+// Step 17.5d.2a: every name and message that comes from another steward's log or from a base is shown
 // through `plain`, the one rule of src/query.js, so that it cannot flip, hide or end a line on the screens that
 // ask for a yes. Only what is drawn goes through it: ids, citations, signatures, and every value that is
 // compared, signed or written are never changed.
 
-// The `line` commands of a steward (step 15A.2; D184 OD1 A and OD4 A, D185 S2 A): propose a line at the base
+// The `line` commands of a steward (step 15A.2; OD1 A and OD4 A S2 A): propose a line at the base
 // the steward is checked in at, and see who waits there. One check-in. What the proposal rests on (the logs of
 // both bases and of the nodes it cites) comes from what this device already holds: the home base's logs from
 // the visit that wrote the home hall, the logs of this base's hall from the check-in itself
 // (src/steward-checkin.js, src/held-logs.js). The client picks the set that the rules accept, shows it with
 // names, and asks once for the whole bundle (OD4 A). The sentences are
-// WORDING.md D184 (block D) and D185; the writer's refusals are D169 and D170, printed as the library gives them.
+// WORDING.md; the writer's refusals are, printed as the library gives them.
 
-const LINE_NEEDS = 'line needs propose, pending, accept, cosign, withdraw or cut.'; // U13 (D214, owner 2026-11-26)
-// U1 to U8 (D214, owner 2026-11-26, as written): the sentences of the file flow of the two peers per side
+const LINE_NEEDS = 'line needs propose, pending, accept, cosign, withdraw or cut.'; // U13 (user 2026-11-26)
+// U1 to U8 (user 2026-11-26, as written): the sentences of the file flow of the two peers per side
 const LINE_PROPOSE_USAGE = "line propose needs your node, the base's address and --out <file> or --send <file>, "
   + 'for example: line propose op/1 --address 127.0.0.1:4000 --out proposal.json'; // U1
 const LINE_ACCEPT_USAGE = "line accept needs your node, the base's address and --out <file> or --send <file>, "
@@ -43,9 +43,9 @@ const ACCEPTANCE_NOT_SIGNED_YET = 'The second peer has not signed this file yet.
 const ACCEPTANCE_SECOND_SAVED = 'The second signature is saved. '
   + 'The first accepter writes the line with this file.'; // U7
 const ALREADY_SIGNED = 'This file already has a second signature. Nothing was changed.'; // U8
-// Step 16.7 (finding 16, OWNER DECISION 2): a line counts for a reader only when the home base holds the proposer's
+// Step 16.7 (finding 16, USER DECISION 2): a line counts for a reader only when the home base holds the proposer's
 // log with the "real" the line rests on, and a copy left earlier is older than the log now. Wording approved by the
-// owner (2026-11-23).
+// user (2026-11-23).
 // W-a
 const OLDER_COPY_HERE = 'Leave a new copy here so that the line counts. '
   + "This base holds an older copy of your node's log.";
@@ -60,7 +60,7 @@ const HERE_SIDE_MISSING = 'This device does not hold the logs this line rests on
 const SUMMARY = 'You are about to propose a line between these two bases:';
 const QUESTION = 'Propose this line? Type view <number> to look at a proof in full, or yes or no: ';
 const NOT_PROPOSED = 'No line was proposed.';
-// D213 (1), owner 2026-11-26: C1 to C4, C6 and C7 (C6 as the owner changed it); C5 is SENTENCES.S19 (src/partners.js)
+//, user 2026-11-26: C1 to C4, C6 and C7 (C6 as the user changed it); C5 is SENTENCES.S19 (src/partners.js)
 // C1
 const PROPOSAL_SAVED = 'The proposal is signed and saved. A second peer of your base must sign it at your home base.';
 // C2
@@ -186,7 +186,7 @@ async function close({ store, conn }) {
 }
 
 // ---- propose ----
-// `--out <file>` or `--send <file>` (step 17.3a, D213 (1)): exactly one of the two names, once, and a file after it.
+// `--out <file>` or `--send <file>` (step 17.3a): exactly one of the two names, once, and a file after it.
 function takeFileMode(args, names) {
   const at = args.map((a, i) => [a, i]).filter(([a]) => names.includes(a));
   if (at.length !== 1) return null;
@@ -311,7 +311,7 @@ async function linePropose(dir, args, io, env) {
       return 1;
     }
 
-    // the summary and the question (D1 to D4); "see <number>" shows one proof in full
+    // the summary and the question; "see <number>" shows one proof in full
     const rows = [
       ...chosen.cited.map((e) => ({ kind: 'hall', e, base: thisBase })),
       ...chosen.own.map((e) => ({ kind: 'hall', e, base: homeBase })),
@@ -353,7 +353,7 @@ async function linePropose(dir, args, io, env) {
       const n = seeNumber(answer);
       if (n !== null) io.out(`${n >= 1 && n <= rows.length ? full(rows[n - 1]).join('\n') : WRONG_NUMBER}\n`);
     }
-    // D213 (1): the first peer's proposal waits in a file for its second peer, who signs it at the home base
+    //: the first peer's proposal waits in a file for its second peer, who signs it at the home base
     if (!writeLineFile(given.file, { kind: 'proposal', to_base_id: here, proposal }, { replace: false })) {
       io.err(`Error: ${FILE_UNUSABLE}\n`);
       return 1;
@@ -379,8 +379,8 @@ async function proposeAndWait({ dir, conn, store, name, homeBase, fetched, propo
   const accepted = conn.whenAccepted().then((line) => (line === null ? 'closed' : 'accepted'));
   const first = await Promise.race([io.ask('').then(() => 'enter'), accepted]);
   if (first === 'accepted') {
-    // Step 15A.2c (D187 (1)): still checked in, the device asks the base for its partner log again, so it holds the
-    // acceptance now and the `joined` hand-over at the home base needs no second visit. Step 16.6 (D201): and it
+    // Step 15A.2c: still checked in, the device asks the base for its partner log again, so it holds the
+    // acceptance now and the `joined` hand-over at the home base needs no second visit. Step 16.6: and it
     // keeps the base's logs with that log in the kept file the view reads. Never fails the command: what cannot be
     // taken now is taken at the next visit here.
     await keepAfterAct(dir, conn, fetched);
@@ -396,8 +396,8 @@ async function proposeAndWait({ dir, conn, store, name, homeBase, fetched, propo
 
 // ---- what accept, withdraw and cut share ----
 
-// Step 16.6 (D201): after an act written at this base, the device asks the base for its partner log again, as
-// `line propose` does (D187 (1)), and keeps the base's logs with that grown partner log in the kept file that `show`
+// Step 16.6: after an act written at this base, the device asks the base for its partner log again, as
+// `line propose` does, and keeps the base's logs with that grown partner log in the kept file that `show`
 // and `query` read (src/held-logs.js), so its own view shows the act at once. Never fails the command: what cannot
 // be taken now is taken at the next visit here, and the kept copy stays as it was (a log is taken only whole and
 // checked; the file is written whole or not at all).
@@ -423,7 +423,7 @@ const nameIn = (nodes, id) => plain(registerOf(nodes.get(id))?.description ?? sh
 const idOfCitation = (citation) => String(citation).split(':')[0];
 const seqOfCitation = (citation) => Number(String(citation).split(':')[1]);
 
-// The three logs of a base as open cores of this device's store, in the order a bring names them. close() ends them.
+// The three logs of a base as open cores of this device's store, in the order a bring names them. close ends them.
 async function baseCores(store, base) {
   const logs = [];
   const open = async (id, kind) => {
@@ -461,7 +461,7 @@ function neededFor(base, citations) {
   return [...new Set([...witnesses, ...targets])];
 }
 
-// Step 15A.3b (F37, OWNER DECISION 3 C2): the base judges a line together with every earlier line between the same
+// Step 15A.3b (F37, USER DECISION 3 C2): the base judges a line together with every earlier line between the same
 // two bases (a remade line names the one it remakes), so a withdrawal brings the logs behind the other base's side of
 // ALL of them, the line acted on first, then the newest earlier ones; at most `limit` logs (what one bring takes).
 // `missing` lists the logs that are needed and that this device does not hold.
@@ -480,7 +480,7 @@ function pairEvidence(thisBase, other, nodes, current, limit = BRING_LIMIT) {
   for (const e of [current, ...earlier.reverse()]) {
     const cited = other.id === e.from_base_id ? [e.own_cited_1, e.own_cited_2] : [e.cited_1, e.cited_2];
     for (const id of neededFor(other, cited)) if (!needed.includes(id)) needed.push(id);
-    // D213 (S9): the base judges both second peers of the line too, so their node logs are needed as well
+    //: the base judges both second peers of the line too, so their node logs are needed as well
     for (const id of [e.proposer2_node_id, e.accepter2_node_id]) {
       if (id !== undefined && !needed.includes(id)) needed.push(id);
     }
@@ -498,7 +498,7 @@ const NOT_WRITTEN = 'No line was written.';
 const PICK_NUMBER = 'Type the number: ';
 
 // ---- accept ----
-// D213 (1): the first accepter signs and saves the acceptance (`--out`); a second peer of this base signs it
+//: the first accepter signs and saves the acceptance (`--out`); a second peer of this base signs it
 // (`line cosign`); the first accepter writes the line (`--send`).
 async function lineAccept(dir, args, io, env) {
   const given = takeFileMode(args, ['--out', '--send']);
@@ -589,7 +589,7 @@ async function lineAccept(dir, args, io, env) {
       return 1;
     }
 
-    // the summary (D12, D13, D14); "see <number>" shows one proof in full
+    // the summary; "see <number>" shows one proof in full
     const hallRow = (base, citation) => {
       const entry = base.collection[seqOfCitation(citation)];
       const id = entry?.body?.target_node_id;
@@ -662,7 +662,7 @@ async function lineAccept(dir, args, io, env) {
       }
       throw e;
     }
-    // D213 (1): the signed acceptance waits in a file for the second peer of this base
+    //: the signed acceptance waits in a file for the second peer of this base
     const file = { kind: 'acceptance', proposer: chosen.id, to_base_id: here, proposal, acceptance: signed };
     if (!writeLineFile(given.file, file, { replace: false })) {
       io.err(`Error: ${FILE_UNUSABLE}\n`);
@@ -700,7 +700,7 @@ async function acceptSend({ dir, store, conn, io, env, name, loaded }) {
     return 1;
   }
   const { nodes } = await knownNodes(store, dir);
-  // hand the proposer's base to the base: its three logs as cores, the node logs behind its hall as frames (D186 (1))
+  // hand the proposer's base to the base: its three logs as cores, the node logs behind its hall as frames 
   const cores = await baseCores(store, fromBase);
   try {
     const bring = evidenceFor(fromBase, nodes, [proposal.own_cited_1, proposal.own_cited_2]);
@@ -722,7 +722,7 @@ async function acceptSend({ dir, store, conn, io, env, name, loaded }) {
   return 0;
 }
 
-// ---- cosign: the second peer of a side (D213 (1), S9) ----
+// ---- cosign: the second peer of a side (S9) ----
 // `line cosign <node> <file> --address host:port`. The file is a proposal (made by `line propose --out`) that a
 // second peer of the proposer's base signs, checked in at that base; or an acceptance (made by `line accept --out`)
 // that a second peer of the receiving base signs, checked in there. Nothing is written to any log; the file gets
@@ -825,7 +825,7 @@ const WITHDRAWN = 'The line is withdrawn.';
 const NOT_WITHDRAWN = 'No line was withdrawn.';
 const NO_LINE_TO_WITHDRAW = 'You have no line to withdraw at this base.';
 
-// `choose <number>` as the lists take it (the word was "pick" before 17.7, D239): the number, or null when it is
+// `choose <number>` as the lists take it (the word was "pick" before 17.7): the number, or null when it is
 // not one.
 const pickNumber = (answer) => {
   const m = /^choose\s+(\d{1,4})$/.exec(answer);
@@ -847,7 +847,7 @@ function signedLines(bases, myId) {
   for (const b of bases) {
     b.partners.forEach((block, seq) => {
       const body = block.body;
-      // D214 (8): the second peers of each side may withdraw too (their row says "signed", L1)
+      //: the second peers of each side may withdraw too (their row says "signed", L1)
       const first = body?.proposer_node_id === myId || body?.accepter_node_id === myId;
       const second = body?.proposer2_node_id === myId || body?.accepter2_node_id === myId;
       if (body?.action !== 'accepted' || (!first && !second)) return;
@@ -940,13 +940,13 @@ async function lineWithdraw(dir, args, io, env) {
     const otherId = line.body.from_base_id === here ? line.body.base_id : line.body.from_base_id;
     const other = others.find((b) => b.id === otherId);
     if (other === undefined) {
-      // N24 (D186): named by the base whose logs are missing (its name is not held either, so its short id)
+      // N24: named by the base whose logs are missing (its name is not held either, so its short id)
       io.err(`Error: This device does not hold the logs of ${baseName(otherId)}. `
         + 'Check in there again, then try again. Nothing was written.\n');
       return 1;
     }
     // the logs behind every earlier line of the pair on the other base's side; one this device lacks is said, not left
-    // for the base to find as "This line does not stand" (OWNER DECISION 3: S-W2b, the missing log is on the other
+    // for the base to find as "This line does not stand" (USER DECISION 3: S-W2b, the missing log is on the other
     // base's side)
     const evidence = pairEvidence(thisBase, other, nodes, line.body);
     if (evidence.missing.length > 0) {
@@ -984,7 +984,7 @@ async function lineWithdraw(dir, args, io, env) {
   }
 }
 
-// ---- joined, handed over at the home check-in (D186 (2), OWNER DECISION 2 A) ----
+// ---- joined, handed over at the home check-in (USER DECISION 2 A) ----
 // At a check-in where a copy is held, for each line this steward's node proposed from this base that a base this
 // device holds has accepted and that this base's partner log does not yet point at, the acceptance is handed to
 // this base and the base writes `joined` itself (the existing writer checks it). No question: nothing here is the
@@ -1069,13 +1069,13 @@ async function linePending(dir, args, io, env) {
   }
 }
 
-// ---- cut (step 15A.2c; D184 block E and OD5 as amended, D187) ----
+// ---- cut (step 15A.2c; block E and OD5 as amended) ----
 const CUT_HEADING = 'Lines you may cut at this base:';
 const NO_LINE_TO_CUT = 'You have no line to cut at this base.'; // C1
 const CUT_NEEDS = 'A cut needs two "not real" about this line, one of them your own.'; // E10
 const OWN_ONE = 'Your own "not real" (required):'; // E10a
 const OWN_MANY = 'Your own "not real" (choose one):'; // E10a
-const PICK_ONE_MORE = 'Choose one more (this list has its own numbers):'; // E10b, F33 (D192)
+const PICK_ONE_MORE = 'Choose one more (this list has its own numbers):'; // E10b, F33
 const EVIDENCE_PROMPT = 'Type view <number> to look at one in full, choose <number>, more, or no: '; // E12
 const NO_OWN_NOT_REAL = 'You have no "not real" about these bases. Nothing was written.'; // C2
 const NO_OTHER_NOT_REAL = 'No other "not real" fits this line. Nothing was written.'; // C3
@@ -1151,7 +1151,7 @@ async function lineCut(dir, args, io, env) {
       return 1;
     }
     const homeBaseId = myBlocks[homeIndex].body.hall_base_id;
-    // S21 (D195 (5)): a cut is made while the cutter is checked in at his own home base, like a withdrawal;
+    // S21: a cut is made while the cutter is checked in at his own home base, like a withdrawal;
     // W6 as it stands
     if (here !== homeBaseId) {
       io.err(`Error: ${SENTENCES.W6}\n`);
@@ -1261,7 +1261,7 @@ async function lineCut(dir, args, io, env) {
       const body = entry.block.body;
       const aboutBase = bases.find((b) => b.id === body.observed_node_id);
       const target = aboutBase === undefined ? nameIn(nodes, body.observed_node_id) : plain(aboutBase.name);
-      // F34 (D192): the label says what the id is
+      // F34: the label says what the id is
       const idLabel = aboutBase === undefined ? 'Node id' : 'Base ID';
       return [`"not real" on ${target}`, `${idLabel}: ${body.observed_node_id}`, `Date: ${body.ts}`,
         `Message: ${plain(body.message)}`, `Stamp check: ${checkWitnessProofs(body).ok ? 'PASS' : 'FAILED'}`];

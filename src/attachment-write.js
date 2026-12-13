@@ -1,7 +1,7 @@
 import { statSync, readFileSync } from 'node:fs';
 import { scanAttachment } from './attachment-scan.js';
 
-// The writer of an attachment (D122 (c), (d), (e), (h); ENTRY-FORMAT section 12 "Writing"). It looks at the size
+// The writer of an attachment ((d), (e), (h); ENTRY-FORMAT section 12 "Writing"). It looks at the size
 // first, scans the bytes, and only then puts them into the node's own drive through the store. It returns the three
 // signed fields, made from what was put. It never touches the network. A picture that is not clean is refused here
 // too, so the rule does not depend on the command line asking first; cleaning a picture is a step before this one
@@ -44,7 +44,7 @@ const REFUSED = {
   unsupported: 'this picture type cannot be cleaned',
 };
 
-// Puts `bytes` into the drive of design `name` (D178 (2) (3) (5)) and returns { drive, drive_version, file_hash }, the
+// Puts `bytes` into the drive of design `name` ((3) (5)) and returns { drive, drive_version, file_hash }, the
 // three fields of the design entry that names the file. Same size limit and same scan as an attachment; the file is
 // one file the steward made (a bundle is never opened) and nothing is put when either check refuses.
 export async function attachDesignFile(store, name, bytes) {

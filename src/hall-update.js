@@ -3,7 +3,7 @@ import { applyMoveRule, consentOffer, CollectionRefusal } from './collection.js'
 import { blockHash } from './partners-facts.js';
 import { isHex64 } from './room-wire.js';
 
-// The base's own hall update (step 15.7; D171 (12), D172 (6)). The base applies the move rule itself, never the base
+// The base's own hall update (step 15.7;). The base applies the move rule itself, never the base
 // steward, and never on a timer: only when it learns something new (the caller says so):
 //   (1) a copy arrives or is updated in its room: `copyArrived` re-checks that node and the nodes its new entries are
 //       about;
@@ -13,7 +13,7 @@ import { isHex64 } from './room-wire.js';
 // One pass at a time; events that come while a pass runs are merged into one more pass. A pass is bounded in the
 // number of judgments (a budget; the rest is chained into the next pass) and gives the event loop a turn before each
 // judgment. Nothing here judges anything (the model does, through src/collection.js), reads a clock or sets a timer
-// (D120 (d)); a failure is kept in `stats.lastError` and never thrown at the room. A retired base ends a pass quietly.
+//; a failure is kept in `stats.lastError` and never thrown at the room. A retired base ends a pass quietly.
 // A missing log adds and removes nothing.
 
 const MAX_NAMED = 200; // more nodes named than this makes the event a whole pass
@@ -129,7 +129,7 @@ export class HallUpdate {
   }
 
   // What the rule calls for now, with nothing written (step 15A.2, `base hall --check`): { added, removed, skipped }
-  // as a dry pass reports them, or { retired: true, ... } for a retired base.
+  // as a dry pass reports them, or { retired: true,... } for a retired base.
   async check() {
     await this.idle();
     const none = { added: [], removed: [], skipped: [] };
@@ -196,7 +196,7 @@ export class HallUpdate {
   note({ all = false, nodes = [], bases = [], logs = [] } = {}) {
     if (!this.#usable()) return;
     const pending = this.#pending ??= { all: false, nodes: new Set(), bases: new Map(), logs: new Map() };
-    // D175 OD5 B: an index build that failed at the start is tried again at the next event, so the update is
+    // OD5 B: an index build that failed at the start is tried again at the next event, so the update is
     // never silent for ever; the first pass after it is a whole one
     if (this.#buildDone && !this.#ready && this.#building !== null && !this.#running) {
       this.#buildDone = false;
@@ -294,7 +294,7 @@ export class HallUpdate {
   async #world(request, cache) {
     const room = this.#room;
     const base = room.base;
-    // step 15.7b (D174): the partner logs the base holds are in every pass; a base brought with the request is used
+    // step 15.7b: the partner logs the base holds are in every pass; a base brought with the request is used
     // instead when it is at least as long (it can only have grown), so a brought log is never older than a held one
     const merged = new Map();
     for (const held of (await room.partnerLogs?.bases?.()) ?? []) merged.set(held.id, held);

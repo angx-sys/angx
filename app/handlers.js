@@ -6,9 +6,11 @@ import {
   appCheckSignalField, appListSuccessorChoices, appPostSignal, appExportBackup, appImportBackup, plainCoreSentence,
   appLibraryView, appLibrarySetOn, appLibrarySetNode, appPlacesView, appNodeId,
   appReplicatedView, appReplicateNode, appStopReplicating, appSetLibraryReplicated, appRefreshReplicated,
-  appBases, appBaseView,
+  appBases, appBaseView, appShowCopy, appDescribeNode,
 } from './service.js';
-import { appDesignsView, appSaveDesign, appPointer, appSaveDesignFile } from './designs.js';
+import {
+  appDesignsView, appSaveDesign, appPointer, appSaveDesignFile, appSaveOwnDesignFile, appSaveOwnSignalFile,
+} from './designs.js';
 import { NOTHING_CHANGED } from '../src/library-settings.js';
 import { run } from '../src/cli.js';
 import { createSession } from './session-hold.js';
@@ -18,21 +20,22 @@ import { settingsFilePath, readFolder, saveFolder, folderStatus } from './settin
 import { createPickHolder, shownFolder } from './pick.js';
 import { createAttachmentHolder, inspectAttachment } from './attachment-hold.js';
 import { createBaseHold } from './base-hold.js';
+import { createIdentityHold } from './identity-hold.js';
 import { answeredBases } from './answered-memory.js';
 import { privacyFilePath, noticeAccepted, acceptNotice } from './privacy-flag.js';
 import { NOTICE_TITLE, NOTICE_LINES, NOTICE_GROUPS, BASE_NETWORK_LINES } from '../src/privacy-notice.js';
 import { FILE_UNREADABLE } from '../src/attach-sentences.js';
 import { MISSING_CHOSEN_FOLDER_APP, PICKER_NOT_OPENED_APP, CHOICE_NOT_SAVED_APP } from '../src/folder-problems.js';
 
-// The things the window may ask for, one handler for each channel below (D43, D48, D59, D61, D67, D70). Each handler takes only what the window is allowed to send:
+// The things the window may ask for, one handler for each channel below. Each handler takes only what the window is allowed to send:
 // never a folder path or a key; only typed form text and fixed choices, which the core checks again. The folder comes
 // from the native picker (chooseFolder) and is remembered in settings.json.
-// Every reply is a plain object. Only the reply to `init` can hold the seed (D36).
+// Every reply is a plain object. Only the reply to `init` can hold the seed.
 
 const DAMAGED_INIT = 'settings.json could not be read; choose a folder or use the default folder first';
 const NO_IDENTITY_FOLDER = 'That folder has other files in it and no angx identity. Choose an empty folder, or a folder you made with angx.';
 
-// D64: true only for a folder with something in it (hidden files count, as in D44) but no seed and no corestore.
+//: true only for a folder with something in it (hidden files count, as in) but no seed and no corestore.
 // A folder that cannot be listed is not refused; the existing screens deal with it.
 function hasOnlyOtherFiles(folder) {
   let names;
@@ -55,12 +58,12 @@ const NO_BACKUP_FILES = 'There are no backup files (.angx) in that folder.';
 const EXPORT_DIALOG = { title: 'Choose or create a folder for the backup', properties: ['openDirectory', 'createDirectory'] };
 const IMPORT_DIALOG = { title: 'Choose the folder that holds the backup', properties: ['openDirectory'] };
 
-// The backup files of a folder, by name: regular files directly inside it whose name ends in .angx (links and folders are left out).
+// The backup files of a folder, by name: regular files directly inside it whose name ends in.angx (links and folders are left out).
 function backupFileNames(folder) {
   return readdirSync(folder, { withFileTypes: true }).filter((e) => e.isFile() && e.name.endsWith('.angx')).map((e) => e.name);
 }
 
-// A reply on its way to the window: the sentences a person reads are cleaned of keys and log names (D50). Descriptions and
+// A reply on its way to the window: the sentences a person reads are cleaned of keys and log names. Descriptions and
 // file names are left as they are.
 function cleanReply(reply) {
   if (reply === null || typeof reply !== 'object') return reply;
@@ -70,11 +73,13 @@ function cleanReply(reply) {
 }
 
 const SIGNAL_KEYS = ['signal_type', 'message', 'successor'];
-const DESIGN_ACTIONS = ['view', 'save', 'pointer', 'save-file', 'copy-id'];
+const DESIGN_ACTIONS = [
+  'view', 'save', 'pointer', 'save-file', 'copy-id', 'save-own-file', 'save-signal-file', 'copy-built-from',
+];
 
-// ---- check in, witness and forget (step 17.2, D212) ----
+// ---- check in, witness and forget (step 17.2) ----
 // The window runs the command line's own flows (src/cli.js `run`) through a session (app/session-hold.js). It sends
-// typed form text (an address, a code, a message, a node id: a public id, never a secret key or a path; D43 as D212
+// typed form text (an address, a code, a message, a node id: a public id, never a secret key or a path; as
 // loosens it) and fixed choices; the arguments of the command are made here, from fixed words, the folder in use and
 // those values, and nothing else the window sends is read. The folder path is in the arguments and never in a reply.
 const NODE_LOG_NAME = /^(op|cm)\/[0-9]+$/;
@@ -83,7 +88,7 @@ const NOT_A_NODE_ID = 'not a valid node id: it must be exactly 64 lowercase hex 
 const NOT_A_NODE = 'node: is not a node of this identity';
 const MAX_TYPED = 2000;
 // The command line prints "<log name> entry <number>" after a posted witness signal; a log name never reaches the
-// window (D50).
+// window.
 const ENTRY_LINE = /^(op|cm)\/[0-9]+ entry [0-9]+$/;
 const EMPTY_SESSION = { ok: true, running: false, lines: [], question: null, done: null };
 // The sync line when there is nothing to show (step 17.4e): no hold, no notice accepted yet, or no usable folder.
@@ -91,7 +96,7 @@ const NO_SYNC = { ok: true, state: 'off', text: null, canPause: false, canResume
 
 const typed = (v) => typeof v === 'string' && v.length <= MAX_TYPED;
 
-// step 17.3b.5 (D218): the five line flows. The window sends the node's log name, the address, the code, the way of the
+// step 17.3b.5: the five line flows. The window sends the node's log name, the address, the code, the way of the
 // file (make a new one or send a signed one) and the reason; a file or a folder is the one chosen in a native box
 // (`files`, held in the main process), never anything the window typed.
 const LINE_KINDS = ['propose', 'cosign', 'accept', 'withdraw', 'cut'];
@@ -167,14 +172,16 @@ function copySignalFields(fields) {
 }
 
 // `showOpenDialog(options)` is the native folder picker (supplied by main.js). `defaultFolder` is the app's default
-// data folder (D37). `service` is swappable for tests.
+// data folder. `service` is swappable for tests.
 export function createHandlers({
   userDataDir, defaultFolder, showOpenDialog, homeDir = homedir(), pick = createPickHolder(),
   attach = createAttachmentHolder(), runCommand = run, sessionSettleMs = 5000,
-  // The base of a base folder (step 17.4.4, D219): held in the main process. `onBaseMode` is told when a base was
+  // The base of a base folder (step 17.4.4): held in the main process. `onBaseMode` is told when a base was
   // opened, so that the window can take the size of a base screen (800 x 480).
   baseHold = createBaseHold({ showOpenDialog }), onBaseMode = () => {},
-  // The automatic sync (step 17.4e, D226): held in the main process, which is the only place that gives one. With none
+  // Restoring an identity from a backup (step D): held in the main process, which keeps the chosen folder
+  identityHold = createIdentityHold({ showOpenDialog }),
+  // The automatic sync (step 17.4e): held in the main process, which is the only place that gives one. With none
   // (the default) the window is told "off" and nothing starts.
   syncHold = null,
   // writes text to the clipboard (supplied by main.js); the default has none, so a copy fails plainly
@@ -184,10 +191,10 @@ export function createHandlers({
     appCheckSignalField, appListSuccessorChoices, appPostSignal, appExportBackup, appImportBackup,
     appLibraryView, appLibrarySetOn, appLibrarySetNode, appPlacesView, appNodeId,
     appReplicatedView, appReplicateNode, appStopReplicating, appSetLibraryReplicated, appRefreshReplicated,
-    appBases, appBaseView,
-    appDesignsView, appSaveDesign, appPointer, appSaveDesignFile,
+    appBases, appBaseView, appShowCopy, appDescribeNode,
+    appDesignsView, appSaveDesign, appPointer, appSaveDesignFile, appSaveOwnDesignFile, appSaveOwnSignalFile,
   },
-  // Where a refresh of the replicated nodes goes (step 17.3b.3, owner decision 1 A): no network unless one is given.
+  // Where a refresh of the replicated nodes goes (step 17.3b.3, user decision 1 A): no network unless one is given.
   // main.js gives the real one; the tests give the local test network, as the sync tests do (rule 25; B12, 17.5d.2d).
   network = {},
 }) {
@@ -196,7 +203,8 @@ export function createHandlers({
   let choosingFile = false; // one file picker at a time (step 17.1g)
   let session = null; // the one command of check in, witness or forget that runs (or ran last), step 17.2
   let sessionStarting = false; // a start is beginning (sync is being stopped): no second start runs beside it (A8)
-  let roomIds = []; // the node ids of the rows last listed from the room, never sent to the window (step 17.3b.2)
+  let roomIds = []; // the node ids of the rows last listed from the room; sent to the window only by "witness-target"
+  let roomOwn = []; // C4 (F28): which of those rows are the steward's own nodes
   let baseIds = []; // the Base IDs of the bases last listed, never sent to the window (step 17.3b.4)
   // The rows of the last search: { id, name, own, listed }, by their number; the node ids never go to the window.
   let searchRows = [];
@@ -214,11 +222,11 @@ export function createHandlers({
       return 1;
     }
   }
-  // The file or folder the steward chose for a line flow (step 17.3b.5, D43): held here, never sent to the window.
+  // The file or folder the steward chose for a line flow (step 17.3b.5): held here, never sent to the window.
   // `saveFolder` waits for the answer to "Save the file in this folder?" (`saveConfirmed`); `file` is the file opened.
   let lineFiles = {};
   let choosingLineFile = false; // one box at a time
-  // The designs of the last view of the tab "designs" (step 17.4c, D223): the log names, design ids and node names of
+  // The designs of the last view of the tab "designs" (step 17.4c): the log names, design ids and node names of
   // its rows, held here and never sent to the window. An act names a row by its number in the last view.
   let designRefs = { own: [], kept: [], nodes: [] };
   let choosingDesignFolder = false; // one box at a time
@@ -232,14 +240,14 @@ export function createHandlers({
   });
 
   // The folder in use: the remembered one, else the default. `problem` is set when the settings file exists but
-  // cannot be used (D42); there is then no folder in use, so nothing can start a second identity by mistake.
+  // cannot be used; there is then no folder in use, so nothing can start a second identity by mistake.
   function inUse() {
     const { folder, problem } = readFolder(settingsFile);
     if (problem !== null) return { folder: null, problem, damaged: true };
     return { folder: folder ?? defaultFolder, problem: null, damaged: false };
   }
 
-  // Where the folder picker opens (D51a): the folder in use, or its nearest existing parent when it is not made yet.
+  // Where the folder picker opens: the folder in use, or its nearest existing parent when it is not made yet.
   // There is none while the settings are damaged. Nothing is created.
   function pickerStart() {
     const { folder } = inUse();
@@ -253,8 +261,8 @@ export function createHandlers({
     return here;
   }
 
-  // The folder to work in, or the plain refusal when there is none: damaged settings (D42), or a chosen folder that is
-  // gone (D41). A missing default folder is fine; the core creates it when an identity is made.
+  // The folder to work in, or the plain refusal when there is none: damaged settings, or a chosen folder that is
+  // gone. A missing default folder is fine; the core creates it when an identity is made.
   function workFolder() {
     const { folder, damaged } = inUse();
     if (damaged) return { refusal: { ok: false, error: DAMAGED_INIT } };
@@ -265,17 +273,17 @@ export function createHandlers({
   }
 
   // The folder for a backup request. A damaged settings file keeps its own sentence; a remembered folder that is gone gets the
-  // plain sentence instead, because no reply of these two requests may hold a path (D67).
+  // plain sentence instead, because no reply of these two requests may hold a path.
   function backupFolder() {
     const { folder, refusal } = workFolder();
     if (refusal === undefined) return { folder };
     return { refusal: refusal.error === DAMAGED_INIT ? refusal : { ok: false, error: DATA_FOLDER_UNUSABLE } };
   }
 
-  // One pick at a time (D67 extended by D70), from the moment a dialog opens until the owner answers yes or no and the work is
+  // One pick at a time (extended by), from the moment a dialog opens until the user answers yes or no and the work is
   // done: a new pick is refused, not queued. A pick that waits for its answer is "held"; a new pick then gets its own sentence.
   // However a pick ends, the state is freed. An error nobody planned for is the plain sentence.
-  // `check(folder)` refuses a folder before the question (D70 order of checks); a refusal holds nothing.
+  // `check(folder)` refuses a folder before the question (order of checks); a refusal holds nothing.
   async function runPick(kind, { before, dialog, check }) {
     if (pickState.phase === 'held') return { ok: false, error: PICK_WAITING };
     if (pickState.phase !== 'idle') return { ok: false, error: BACKUP_BUSY };
@@ -311,8 +319,8 @@ export function createHandlers({
     }
   }
 
-  // What each pick is for, run when the owner answers yes. The refusal checks run again first, because the folder may have
-  // changed since it was picked (D70 order of checks, d).
+  // What each pick is for, run when the user answers yes. The refusal checks run again first, because the folder may have
+  // changed since it was picked (order of checks, d).
   function dataRefusal(folder) {
     if (folderStatus(folder) !== 'ok') return { ok: false, error: NOT_A_FOLDER };
     if (hasOnlyOtherFiles(folder)) return { ok: false, error: NO_IDENTITY_FOLDER };
@@ -350,7 +358,7 @@ export function createHandlers({
   return {
     'angx:get-folder': async () => {
       const { folder, problem } = inUse();
-      // `shown` is the text the footer draws (D104 a); the full path stays for the window's logic and is never drawn.
+      // `shown` is the text the footer draws (a); the full path stays for the window's logic and is never drawn.
       const shown = folder === null ? null : shownFolder(folder, homeDir);
       return { ok: true, folder, shown, isDefault: folder === defaultFolder, settingsFile, problem };
     },
@@ -365,7 +373,7 @@ export function createHandlers({
       return { ok: true, folder: defaultFolder, shown: shownFolder(defaultFolder, homeDir) };
     },
 
-    // The data folder (D37, D64, D70): the dialog's answer is held, and saved only when the owner answers yes.
+    // The data folder: the dialog's answer is held, and saved only when the user answers yes.
     'angx:choose-folder': () => runPick('data', {
       dialog: () => {
         const start = pickerStart();
@@ -381,7 +389,7 @@ export function createHandlers({
     'angx:status': async () => {
       const { folder, damaged } = inUse();
       if (damaged) return { ok: true, state: 'settings-damaged' };
-      // A missing default folder is normal on a first start; only a folder the owner chose can be "missing" (D41).
+      // A missing default folder is normal on a first start; only a folder the user chose can be "missing".
       if (folder !== defaultFolder && folderStatus(folder) !== 'ok') return { ok: true, state: 'folder-missing', folder };
       return service.appStatus(folder);
     },
@@ -392,7 +400,7 @@ export function createHandlers({
       return service.appInit(folder, typeof clientType === 'string' ? clientType : undefined);
     },
 
-    // A base (step 17.4.4, D219): one channel. The window sends a verb from a fixed set and typed text; the folder
+    // A base (step 17.4.4): one channel. The window sends a verb from a fixed set and typed text; the folder
     // is the one in use, never a path from the window; the main process holds the base, its room and the seed of a
     // new base.
     'angx:base': async (verb, fields) => {
@@ -403,13 +411,21 @@ export function createHandlers({
       return reply;
     },
 
+    // Restore an identity (step D): one channel, a verb from a fixed set and typed text. The data folder is the
+    // one in use, never a path from the window; the seed is typed text that the hold uses once and keeps nowhere.
+    'angx:identity-restore': async (verb, fields) => {
+      const { folder, refusal } = workFolder();
+      if (refusal) return refusal;
+      return cleanReply(await identityHold.act(folder, verb, fields));
+    },
+
     'angx:list-nodes': async () => {
       const { folder, refusal } = workFolder();
       if (refusal) return refusal;
       return service.appListNodes(folder);
     },
 
-    // The library (step 9.9, D114). The window sends nothing, one answer, or a node's log name and one answer; the
+    // The library (step 9.9). The window sends nothing, one answer, or a node's log name and one answer; the
     // folder is always the one in use. A name that is not text reaches the core as no name, which it refuses in its
     // own words.
     'angx:library-view': async () => {
@@ -430,7 +446,7 @@ export function createHandlers({
       return service.appLibrarySetNode(folder, typeof name === 'string' ? name : undefined, inLibrary);
     },
 
-    // One node for the node view (D59). The window sends only the node's log name; the folder is always the one in use.
+    // One node for the node view. The window sends only the node's log name; the folder is always the one in use.
     // A name that is not text reaches the core as no name, which it refuses in its own words.
     'angx:show-node': async (name) => {
       const { folder, refusal } = workFolder();
@@ -447,10 +463,10 @@ export function createHandlers({
       return service.appRegisterNode(folder, fields);
     },
 
-    // Typed form text only: the field and the value (D61 item 1). It needs no folder, and nothing else is passed on.
+    // Typed form text only: the field and the value (item 1). It needs no folder, and nothing else is passed on.
     'angx:check-signal-field': async (field, value) => service.appCheckSignalField(field, value),
 
-    // The nodes a retiring node may name as its successor (D61 item 3). Only the node's log name is sent; a name that is not
+    // The nodes a retiring node may name as its successor (item 3). Only the node's log name is sent; a name that is not
     // text reaches the core as no name, which it refuses in its own words.
     'angx:list-successor-choices': async (name) => {
       const { folder, refusal } = workFolder();
@@ -458,7 +474,7 @@ export function createHandlers({
       return service.appListSuccessorChoices(folder, typeof name === 'string' ? name : undefined);
     },
 
-    // Posts a signal (D61 item 2). The handler copies only the own keys signal_type, message and successor into a new object;
+    // Posts a signal (item 2). The handler copies only the own keys signal_type, message and successor into a new object;
     // anything else the window sent is dropped here. A `fields` value that is not an object is passed on as it is, so the
     // core gives its own sentence.
     'angx:post-signal': async (name, fields) => {
@@ -483,7 +499,7 @@ export function createHandlers({
       return reply;
     },
 
-    // The file picker for the attach part (step 17.1g, D43): it opens here and the window sends nothing. The path never
+    // The file picker for the attach part (step 17.1g): it opens here and the window sends nothing. The path never
     // reaches the window; it is told the file's name and the approved sentences. One picker at a time.
     'angx:choose-attachment': async () => {
       if (choosingFile) return { ok: true, canceled: true };
@@ -505,7 +521,7 @@ export function createHandlers({
       return { ok: true };
     },
 
-    // Check in, witness and forget (step 17.2, D212). One command at a time; a start while one runs gives the state of
+    // Check in, witness and forget (step 17.2). One command at a time; a start while one runs gives the state of
     // the one that runs. The reply is the state: lines, the one question that waits, and the end.
     'angx:session-start': async (kind, fields) => {
       if (session !== null && session.state().running) return sessionReply(session.state());
@@ -521,7 +537,7 @@ export function createHandlers({
         const used = request.files ?? [];
         lineFiles = Object.fromEntries(Object.entries(lineFiles).filter(([key]) => !used.includes(key)));
         // The command opens the data folder itself, so sync stops and the store is closed first; sync starts again by
-        // itself when the session ends in any way (step 17.4e, owner 2026-12-01).
+        // itself when the session ends in any way (step 17.4e, user 2026-12-01).
         await syncHold?.sessionBegin(folder);
         session = createSession({
           run: runCommand, args: request.args, answers: request.answers, reason: request.reason,
@@ -563,12 +579,14 @@ export function createHandlers({
       return { ok: true, copied: true };
     },
 
-    // The room of the base the steward is checked in at (step 17.3b.2, D217). The command line's check-in
+    // The room of the base the steward is checked in at (step 17.3b.2). The command line's check-in
     // offers a browser to the session while the check-in lasts; the window asks for the list, opens a row
     // or replicates it, always by the
     // row's number. The node ids of the rows stay here, in the main process.
     'angx:room': async (action, index) => {
-      if (action !== 'list' && action !== 'open' && action !== 'replicate') return { ...REFUSED };
+      if (action !== 'list' && action !== 'open' && action !== 'replicate' && action !== 'witness-target') {
+        return { ...REFUSED };
+      }
       const browser = session !== null && session.state().running ? session.browser() : null;
       if (browser === null) {
         roomIds = [];
@@ -581,13 +599,23 @@ export function createHandlers({
           return { ok: true, offered: true, sentence: got.sentence };
         }
         roomIds = got.rows.map((r) => r.id);
-        const rows = got.rows.map((r, i) => ({ index: i, name: r.name, line: r.line }));
+        roomOwn = got.rows.map((r) => r.own === true);
+        // C4: `own` only on the steward's own node (F27); `baseNamed: false` only when no name is held (F26)
+        const rows = got.rows.map((r, i) => (
+          { index: i, name: r.name, line: r.line, ...(r.own === true ? { own: true } : {}) }
+        ));
         const reply = { ok: true, offered: true, rows };
         if (typeof got.baseName === 'string') reply.baseName = got.baseName;
+        if (got.baseNamed === false) reply.baseNamed = false;
         return reply;
       }
       if (!Number.isInteger(index) || index < 0 || index >= roomIds.length) {
         return { ok: false, error: NOTHING_CHANGED };
+      }
+      if (action === 'witness-target') {
+        // C4 (F28): the public id of another steward's node, for the witness form; never the steward's own
+        if (roomOwn[index] === true) return { ok: false, error: NOTHING_CHANGED };
+        return { ok: true, offered: true, nodeId: roomIds[index] };
       }
       if (action === 'open') {
         const got = await browser.open(roomIds[index]);
@@ -598,7 +626,7 @@ export function createHandlers({
       return got.ok ? { ok: true, offered: true, done: true } : { ok: true, offered: true, sentence: got.sentence };
     },
 
-    // The privacy notice (step 17.4d, D224): `view` gives the core's own title and sentences and whether the notice was
+    // The privacy notice (step 17.4d): `view` gives the core's own title and sentences and whether the notice was
     // read for the folder in use; `accept` remembers that it was, in the settings folder (never in a data folder). The
     // window sends one fixed word and gets no path back.
     'angx:privacy': async (word) => {
@@ -621,7 +649,7 @@ export function createHandlers({
       };
     },
 
-    // The sync line of the bar (step 17.4e, D226): one fixed word, `view`, `pause` or `resume`. `view` also starts sync
+    // The sync line of the bar (step 17.4e): one fixed word, `view`, `pause` or `resume`. `view` also starts sync
     // when it should run: the notice was accepted for the folder, the folder holds an identity of a steward and is not
     // paused. The reply is the state, the core's sentence for it and which button is offered; never a path.
     'angx:sync': async (word) => {
@@ -635,14 +663,19 @@ export function createHandlers({
       return syncHold.ensure(folder);
     },
 
-    // The tab "replicated" (step 17.3b.3, D217): one channel, a fixed set of words. The only way the window reaches the
-    // network is `refresh`, and only because the steward pressed it (owner decision 1 A).
+    // The tab "replicated" (step 17.3b.3): one channel, a fixed set of words. The only way the window reaches the
+    // network is `refresh`, and only because the steward pressed it (user decision 1 A).
     'angx:replicated': async (action, first, second) => {
-      if (!['view', 'replicate', 'stop', 'library', 'refresh'].includes(action)) return { ...REFUSED };
+      if (!['view', 'replicate', 'stop', 'library', 'refresh', 'open-copy', 'describe'].includes(action)) {
+        return { ...REFUSED };
+      }
       const { folder, refusal } = workFolder();
       if (refusal) return refusal;
       switch (action) {
         case 'view': return service.appReplicatedView(folder);
+        // C4: a copy held here opens read-only (F17); the description of a node id held here (F31)
+        case 'open-copy': return service.appShowCopy(folder, first);
+        case 'describe': return service.appDescribeNode(folder, first);
         case 'replicate': return service.appReplicateNode(folder, typeof first === 'string' ? first : undefined);
         case 'stop': return service.appStopReplicating(folder, first);
         case 'library': return service.appSetLibraryReplicated(folder, first, second);
@@ -650,7 +683,7 @@ export function createHandlers({
       }
     },
 
-    // The tab "designs" (step 17.4c, D223): one channel, a fixed set of words. The window sends an action word, a row's
+    // The tab "designs" (step 17.4c): one channel, a fixed set of words. The window sends an action word, a row's
     // number (own designs, kept designs and nodes are numbered by the last `view`), typed form text and one answer. Log
     // names, design ids and node names stay here; the folder for "save the file" is chosen in a native box and comes
     // back only as shown text. The one act that reaches the network is `save-file`, and only when pressed.
@@ -669,7 +702,7 @@ export function createHandlers({
           return cleanReply(got);
         }
         designRefs = {
-          own: got.own.map((d) => ({ name: d.name, id: d.designId })),
+          own: got.own.map((d) => ({ name: d.name, id: d.designId, versions: d.versions })),
           kept: got.kept.map((d) => d.id),
           nodes: got.nodes.map((n) => n.name),
         };
@@ -677,7 +710,7 @@ export function createHandlers({
           ok: true,
           own: got.own.map((d, index) => ({
             index, description: d.description, domain: d.domain, openToPointers: d.openToPointers,
-            source: d.source, valid: d.valid,
+            source: d.source, valid: d.valid, versions: d.versions, entries: d.entries,
           })),
           kept: got.kept.map((d, index) => ({
             index, description: d.description, domain: d.domain, openToPointers: d.openToPointers,
@@ -741,7 +774,50 @@ export function createHandlers({
           if (picked.canceled || picked.filePaths.length === 0) return { ok: true, canceled: true };
           const chosen = picked.filePaths[0];
           const reply = await service.appSaveDesignFile(folder, id, chosen, network);
-          // the file is named by its fingerprint, which the window never draws (D48): the line shows the folder chosen
+          // the file is named by its fingerprint, which the window never draws: the line shows the folder chosen
+          if (reply.ok === true && typeof reply.path === 'string') {
+            return { ok: true, path: shownFolder(chosen, homeDir) };
+          }
+          return cleanReply(reply);
+        } finally {
+          choosingDesignFolder = false;
+        }
+      }
+      // C2 (F17): the text a node says it is built from goes to the clipboard here, read again from the
+      // core by the node's log name; the window never sends the text back.
+      if (action === 'copy-built-from') {
+        if (typeof first !== 'string' || !/^(op|cm)\/[0-9]+$/.test(first)) return nothing;
+        const got = await service.appShowNode(folder, first);
+        const text = got?.ok === true ? got.node?.registration?.builtFrom : undefined;
+        if (typeof text !== 'string' || text === '') return nothing;
+        try {
+          copyToClipboard(text);
+        } catch {
+          return { ok: true, copied: false };
+        }
+        return { ok: true, copied: true };
+      }
+      // C2: the file of an own design's version, or of an own node's signal, saved from the own drive. The
+      // design is a row number of the last view, the signal a node's log name and its number; the folder is
+      // chosen in a native box and comes back only as shown text, as for a kept design.
+      if (action === 'save-own-file' || action === 'save-signal-file') {
+        const ownDesign = action === 'save-own-file';
+        const target = ownDesign ? rowOf(designRefs.own, first)?.name : first;
+        const known = ownDesign
+          ? Number.isInteger(second) && second >= 0 && second < (rowOf(designRefs.own, first)?.versions ?? 0)
+          : typeof first === 'string' && /^(op|cm)\/[0-9]+$/.test(first) && Number.isInteger(second) && second >= 1;
+        if (target === undefined || !known) return nothing;
+        if (choosingDesignFolder) return { ok: true, canceled: true };
+        choosingDesignFolder = true;
+        try {
+          const picked = await showOpenDialog({
+            title: 'Choose the folder for the file', properties: ['openDirectory', 'createDirectory'],
+          });
+          if (picked.canceled || picked.filePaths.length === 0) return { ok: true, canceled: true };
+          const chosen = picked.filePaths[0];
+          const reply = ownDesign
+            ? await service.appSaveOwnDesignFile(folder, target, second, chosen)
+            : await service.appSaveOwnSignalFile(folder, target, second, chosen);
           if (reply.ok === true && typeof reply.path === 'string') {
             return { ok: true, path: shownFolder(chosen, homeDir) };
           }
@@ -762,7 +838,7 @@ export function createHandlers({
       return { ok: true, copied: true };
     },
 
-    // The bases of the places tab and the base view (step 17.3b.4, D218): by number, the Base IDs stay here. The
+    // The bases of the places tab and the base view (step 17.3b.4): by number, the Base IDs stay here. The
     // lines of the view are the command line's own (src/base-view.js); a Base ID in them is shown short, as in
     // the sheet.
     'angx:bases': async (action, index) => {
@@ -785,7 +861,7 @@ export function createHandlers({
       return got.ok ? { ...got, lines: got.lines.map(shortIds) } : cleanReply(got);
     },
 
-    // The search tab (step 17.5b, D218 and the owner's answers of 2026-12-01; it replaces `angx:query`): one channel, a
+    // The search tab (step 17.5b and the user's answers of 2026-12-01; it replaces `angx:query`): one channel, a
     // fixed set of words. `run` turns the box and the three choices into the command line's own options and asks the
     // same code as `angx query`; the rows come back as numbers and lines, the node ids stay here. `open` shows one row
     // with the command line's `show node`; `replicate` puts that node on the list to replicate, only for a node that is
@@ -840,7 +916,7 @@ export function createHandlers({
       };
     },
 
-    // The file or folder of a line flow (step 17.3b.5, D215 (3), D43): a native box opens here and the window is
+    // The file or folder of a line flow (step 17.3b.5): a native box opens here and the window is
     // told only a name or the folder as the home-folder-as-"~" text. "choose-save" waits for the folder answer.
     'angx:line-file': async (action, answer) => {
       if (!['choose-save', 'answer-save', 'choose-open', 'drop'].includes(action)) return { ...REFUSED };
@@ -893,7 +969,7 @@ export function createHandlers({
       return service.appPlacesView(folder);
     },
 
-    // Writes every log into a folder the owner picks (D67, D70). The window sends nothing: the dialog opens here. A folder that is
+    // Writes every log into a folder the user picks. The window sends nothing: the dialog opens here. A folder that is
     // the data folder or inside it is refused before the question; the backup is written only after yes.
     'angx:export-backup': () => runPick('export', {
       before: () => {
@@ -904,7 +980,7 @@ export function createHandlers({
       check: (destination, dataFolder) => exportRefusal(destination, dataFolder),
     }),
 
-    // Imports the .angx files of a folder the owner picks, in order, and stops at the first refusal (D67, D70). A folder with no
+    // Imports the.angx files of a folder the user picks, in order, and stops at the first refusal. A folder with no
     // backup file is refused before the question; the import runs only after yes.
     'angx:import-backup': () => runPick('import', {
       before: () => {
@@ -915,7 +991,7 @@ export function createHandlers({
       check: (source) => (backupFileNames(source).length === 0 ? { ok: false, error: NO_BACKUP_FILES } : null),
     }),
 
-    // The owner's answer to the question about the held pick (D70). Only `true` or `false` counts. It carries no folder: it
+    // The user's answer to the question about the held pick. Only `true` or `false` counts. It carries no folder: it
     // answers the pick the main process holds, so the window can never change which folder is used.
     'angx:answer-pick': async (yes) => {
       if (pickState.phase !== 'held') return { ok: false, error: NOTHING_HELD };

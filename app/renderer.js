@@ -1,6 +1,6 @@
 // Runs in the page, after screens.js. Draws what screens.js says onto the page, as plain text only (never as HTML),
 // and passes clicks on to the controller. Each redraw replaces everything, so the seed leaves the page as soon as the
-// next screen is drawn. Nothing is stored, printed or sent anywhere, and no copy of a view is kept (D36, D45).
+// next screen is drawn. Nothing is stored, printed or sent anywhere, and no copy of a view is kept.
 (function () {
   'use strict';
 
@@ -10,8 +10,9 @@
 
   // In a group of buttons only the first of these is the amber main button; "use default folder" never is.
   var MAIN_CANDIDATES = ['check-again', 'choose-folder', 'create-identity', 'seed-written', 'seed-check',
+    'identity-folder', 'identity-continue',
     // a base (step 17.4.4)
-    'base-new', 'setup-next', 'setup-create', 'restore-folder', 'base-open', 'room-open', 'online-go', 'limits-set',
+    'base-new', 'setup-create', 'restore-folder', 'base-open', 'room-open', 'online-go', 'limits-set',
     'hall-check', 'retire-ask',
     // the designs (step 17.4c)
     'design-new', 'design-submit', 'pointer-post',
@@ -20,7 +21,7 @@
 
   var controller = null;
 
-  // The Register Node form while it is on the page: its elements, so a redraw can update them in place (D53). Typing,
+  // The Register Node form while it is on the page: its elements, so a redraw can update them in place. Typing,
   // the caret and a half-composed accent live in the boxes themselves, so the boxes must never be replaced or rewritten
   // while a person types. It is null whenever any other screen is drawn.
   var form = null;
@@ -37,6 +38,8 @@
   // What each button id does. None of them passes anything to the controller.
   function press(id) {
     switch (id) {
+      case 'built-from-open': return controller.openBuiltFrom();
+      case 'built-from-copy': return controller.copyBuiltFrom();
       case 'choose-folder': return controller.chooseFolder();
       case 'check-again': return controller.checkAgain();
       case 'use-default-folder': return controller.useDefaultFolder();
@@ -77,7 +80,7 @@
       case 'session-no': return controller.answerSession('no');
       case 'session-end-checkin': return controller.answerSession('');
       case 'session-more': return controller.answerSession('more');
-      // the base view, the query screen and the line screens (step 17.3b.4 and 17.3b.5, D218): fixed answers only
+      // the base view, the query screen and the line screens (step 17.3b.4 and 17.3b.5): fixed answers only
       // the search tab (step 17.5b)
       case 'run-search': return controller.runSearch();
       case 'search-replicate': return controller.searchReplicate();
@@ -98,10 +101,11 @@
       case 'line-choose': return controller.chooseLineFile();
       case 'line-folder-yes': return controller.answerLineFolder(true);
       case 'line-folder-no': return controller.answerLineFolder(false);
-      // the tab "replicated" and the room (step 17.3b.2 and 17.3b.3, D217)
+      // the tab "replicated" and the room (step 17.3b.2 and 17.3b.3)
       case 'replicate-node': return controller.replicateNode();
       case 'refresh-replicated': return controller.refreshReplicated();
       case 'room-back': return controller.roomBack();
+      case 'room-witness': return controller.roomWitness();
       // a base: set it up or restore it, and the screens of an open base (step 17.4.4)
       case 'base-new': return controller.startBaseSetup('init');
       case 'base-restore': return controller.startBaseSetup('restore');
@@ -111,9 +115,12 @@
       case 'sync-pause': return controller.syncPause();
       case 'sync-resume': return controller.syncResume();
       case 'setup-network-continue': return controller.baseSetupNetwork();
-      case 'setup-next': return controller.baseSetupNext();
       case 'setup-create': return controller.baseSetupCreate();
       case 'restore-folder': return controller.restoreBaseFolder();
+      // restore an identity from a backup (step D)
+      case 'identity-restore': return controller.startIdentityRestore();
+      case 'identity-folder': return controller.chooseIdentityFolder();
+      case 'identity-continue': return controller.continueAfterIdentityRestore();
       case 'base-open': return controller.enterBase();
       case 'room-close': return controller.baseCall('room-close');
       case 'room-open': return controller.baseCall('room-open');
@@ -125,7 +132,7 @@
       case 'retire-ask': return controller.baseCall('retire-ask');
       case 'retire-yes': return controller.retireAnswer(true);
       case 'retire-no': return controller.retireAnswer(false);
-      // the designs (step 17.4c, D223)
+      // the designs (step 17.4c)
       case 'design-new': return controller.openDesignForm('create');
       case 'design-version': return controller.openDesignForm('version');
       case 'design-copy-id': return controller.copyDesignId();
@@ -148,10 +155,12 @@
   // logic's own ids.
   function pressRow(id) {
     var m = new RegExp('^(room-open|room-replicate|replicated-library|replicated-stop|base-open|design-open-own'
-      + '|design-open-kept|search-open)-([0-9]{1,4})$').exec(id);
+      + '|design-open-kept|search-open|design-save-own|signal-save-file)-([0-9]{1,4})$').exec(id);
     if (m === null) return undefined;
     var n = Number(m[2]);
     switch (m[1]) {
+      case 'design-save-own': return controller.saveOwnDesignFile(n);
+      case 'signal-save-file': return controller.saveSignalFile(n);
       case 'search-open': return controller.openSearchRow(n);
       case 'design-open-own': return controller.openDesign('own', n);
       case 'design-open-kept': return controller.openDesign('kept', n);
@@ -190,12 +199,12 @@
     return group;
   }
 
-  // The folder question (D70, the 6.4 sheet): the header, the question, the folder as text, the note, and yes and no as two plain
+  // The folder question (the 6.4 sheet): the header, the question, the folder as text, the note, and yes and no as two plain
   // buttons. Nothing here takes focus, and no key is listened for: a key press answers nothing until a button is reached with Tab.
   function drawQuestion(q) {
     var box = make('div', 'pickq');
     box.append(make('p', 'pqhead', q.head), make('p', 'pqask', q.ask));
-    // The library's questions have no folder line and no note (D114); the folder question has both.
+    // The library's questions have no folder line and no note; the folder question has both.
     if (q.folder !== null) box.append(make('p', 'pqfolder', q.folder));
     if (q.note !== null) box.append(make('p', 'pqnote', q.note));
     box.append(drawButtons({ buttons: [q.yes, q.no] }));
@@ -230,7 +239,7 @@
   }
 
   // Paste and drop into the seed check boxes are silently blocked: the steward types the seed from the paper
-  // (owner, 2026-11-06). The kinds of input that come from a paste or a drop are cancelled as they start; typing
+  // (user, 2026-11-06). The kinds of input that come from a paste or a drop are cancelled as they start; typing
   // and deleting are not.
   function stop(e) { e.preventDefault(); }
   function stopPasteAndDrop(e) {
@@ -241,7 +250,7 @@
   // The box that takes the cursor once the screen is on the page (a detached box cannot take it).
   var pendingFocus = null;
 
-  // The seed check (step 13.4, D140): eight boxes numbered 1 to 8 in the grid of the seed screen. Typing goes to the
+  // The seed check (step 13.4): eight boxes numbered 1 to 8 in the grid of the seed screen. Typing goes to the
   // controller and draws nothing, so the boxes stay; the cursor jumps on after eight characters; Tab moves in the order
   // of the boxes; Enter checks. A wrong group is outlined in red, and the cursor goes to the first wrong box.
   function drawSeedCheck(item) {
@@ -285,7 +294,7 @@
       cell.append(make('span', 'n', String(g.n)), make('span', 'digits', g.text));
       grid.append(cell);
     });
-    // The seed cannot be selected, dragged or copied from this screen (D23, D36: print-only). The style says so too.
+    // The seed cannot be selected, dragged or copied from this screen (: print-only). The style says so too.
     grid.addEventListener('copy', stop);
     grid.addEventListener('cut', stop);
     grid.addEventListener('selectstart', stop);
@@ -300,18 +309,18 @@
     return box;
   }
 
-  // The node list (D38, D50, D58): the columns come from the view. A passing log shows nothing; a retired node has the
+  // The node list: the columns come from the view. A passing log shows nothing; a retired node has the
   // quiet tag; a damaged one is marked. Every row is a real button, and pressing it opens that node by its place in the
   // list (the log name is never here).
   function drawNodes(item, columns) {
-    var list = make('div', item.locked ? 'nodelist locked' : 'nodelist'); // dimmed while a backup action waits (D66)
+    var list = make('div', item.locked ? 'nodelist locked' : 'nodelist'); // dimmed while a backup action waits
     var head = make('div', 'listhead');
     columns.forEach(function (col) { head.append(make('span', '', col.head)); });
     head.append(make('span', ''));
     list.append(head);
     item.rows.forEach(function (r) {
       if (item.plain === true) {
-        // The nodes of the library are only listed: a plain row, nothing to press (D114 (b)).
+        // The nodes of the library are only listed: a plain row, nothing to press.
         var plainRow = make('div', 'noderow');
         columns.forEach(function (col) { plainRow.append(make('span', col.cell, String(r[col.field]))); });
         plainRow.append(make('span', ''));
@@ -333,7 +342,7 @@
     return list;
   }
 
-  // The library key row (D114 (c)): the label, the key in full as text, and the button "copy library key".
+  // The library key row: the label, the key in full as text, and the button "copy library key".
   function drawKeyRow(item) {
     var row = make('div', 'keyrow');
     var small = make('button', 'small', item.copy.label);
@@ -344,7 +353,7 @@
     return row;
   }
 
-  // The replicated nodes (D114 (b)): the short key, then the description or "no copy yet" in grey. Plain rows.
+  // The replicated nodes: the short key, then the description or "no copy yet" in grey. Plain rows.
   function drawReplicated(item) {
     var list = make('div', 'nodelist');
     item.rows.forEach(function (r) {
@@ -355,7 +364,7 @@
     return list;
   }
 
-  // A red block with a heading, its lines and a dismiss button (D66: INCOMPLETE BACKUP, IMPORT STOPPED, NOT CONFIRMED). The lines
+  // A red block with a heading, its lines and a dismiss button (: INCOMPLETE BACKUP, IMPORT STOPPED, NOT CONFIRMED). The lines
   // marked as detail (a file, a node) are drawn in the normal text colour. Everything is text, never HTML.
   function drawBlock(item) {
     var box = make('div', 'bblock');
@@ -369,14 +378,14 @@
     return box;
   }
 
-  // ---- the Register Node form (D53, D54, design sheet 7f) ----
+  // ---- the Register Node form (design sheet 7f) ----
 
   function boxClass(f, bad) { return 'area rows' + f.rows + (bad ? ' bad' : ''); }
   function selectClass(bad) { return bad ? 'select bad' : 'select'; }
   function counterText(f) { return f.count + ' / ' + f.limit; }
   function counterClass(f) { return f.count > f.limit ? 'counter over' : 'counter'; }
 
-  // Where a form's answers go: the Register Node form (D53) or the Post Signal form (D62). The controller is looked up
+  // Where a form's answers go: the Register Node form or the Post Signal form. The controller is looked up
   // when an answer is given, never earlier.
   function setterFor(item) {
     if (item.kind !== 'signalform') return function (id, value) { controller.setRegisterField(id, value); };
@@ -450,7 +459,7 @@
     var box = make('textarea', boxClass(f, f.error !== null));
     box.setAttribute('aria-label', f.label);
     box.setAttribute('rows', String(f.rows));
-    box.setAttribute('spellcheck', 'false'); // D101: no spell checker, so no dictionary is ever fetched
+    box.setAttribute('spellcheck', 'false'); //: no spell checker, so no dictionary is ever fetched
     if (f.placeholder !== null) box.setAttribute('placeholder', f.placeholder);
     box.value = f.value;
     box.disabled = item.sending;
@@ -461,7 +470,7 @@
     return box;
   }
 
-  // The built from choice (D63): a native dropdown beside the box. It only sets the box's placeholder; the screen logic
+  // The built from choice: a native dropdown beside the box. It only sets the box's placeholder; the screen logic
   // keeps the text. It is named by the field's own visible label (see drawField), so no new words are added.
   function withShapes(f, item, refs, box) {
     var row = make('div', 'rfpair');
@@ -497,18 +506,14 @@
     }
     refs.err = make('div', 'rferr', f.error === null ? '' : f.error);
     refs.err.hidden = f.error === null;
-    block.append(head, drawFieldControl(f, item, refs), refs.err);
-    if (f.note !== undefined) {
-      // 17.6 B1 (O2 A): the explanation of the chosen node type, wrapped under the box.
-      refs.note = make('div', 'rfnote', f.note);
-      refs.note.hidden = f.note === '';
-      block.append(refs.note);
-    }
+    block.append(head);
+    if (f.lead !== undefined) block.append(make('div', 'rflead', f.lead)); // F2: the sentence above the control
+    block.append(drawFieldControl(f, item, refs), refs.err);
     if (f.hint !== null) block.append(make('div', 'rfhint', f.hint));
     return block;
   }
 
-  // The library choice of the register form (D114 (d)): a heading, two cards, and the line under them.
+  // The library choice of the register form: a heading, two cards, and the line under them.
   function drawLibraryChoice(item, refs) {
     var choice = item.library;
     var block = make('div', 'rf');
@@ -528,7 +533,7 @@
       group.append(card);
       refs.library.cards.push(card);
     });
-    block.replaceChildren(head, group, make('div', 'rfhint', choice.hint));
+    block.replaceChildren(head, make('div', 'rflead', choice.lead), group, make('div', 'rfhint', choice.hint));
     return block;
   }
 
@@ -547,7 +552,7 @@
         successorBlock = block; // it lives in its own slot, so it can come and go without touching the other fields
       } else if (f.half) {
         if (row === null) {
-          // The warning is always visible above Location and Contact (D114 (d)).
+          // The warning is always visible above Location and Contact.
           if (item.publicWarning) refs.fieldsBox.append(make('p', 'title', item.publicWarning));
           row = make('div', 'row2');
           refs.fieldsBox.append(row);
@@ -556,7 +561,7 @@
       } else {
         row = null;
         refs.fieldsBox.append(block);
-        // The library choice comes right after curation (D114 (d), the approved sheet).
+        // The library choice comes right after curation (the approved sheet).
         if (f.id === 'curation' && item.library) refs.fieldsBox.append(drawLibraryChoice(item, refs));
       }
     });
@@ -650,7 +655,7 @@
     refs.attachSlot.replaceChildren.apply(refs.attachSlot, item.attach === null ? [] : [drawAttach(item.attach)]);
   }
 
-  // The successor block comes and goes inside its slot (D57), and its dropdown is rebuilt in place when its choices change.
+  // The successor block comes and goes inside its slot, and its dropdown is rebuilt in place when its choices change.
   // Nothing else in the form is touched.
   function syncSuccessor(item) {
     var f = item.fields.filter(function (x) { return x.id === 'successor'; })[0];
@@ -682,7 +687,7 @@
         refs.counter.className = counterClass(f);
         refs.counter.textContent = counterText(f);
       }
-      // D53 clause (m): while this field's answer is on its way, the error line (and the red mark) keep what they showed,
+      // clause (m): while this field's answer is on its way, the error line (and the red mark) keep what they showed,
       // so nothing below them jumps on every keystroke. They change only when the answer arrives.
       var held = f.checking && f.error === null;
       if (!held) {
@@ -690,10 +695,6 @@
         refs.err.hidden = f.error === null;
       }
       var bad = !refs.err.hidden;
-      if (refs.note) {
-        refs.note.textContent = f.note;
-        refs.note.hidden = f.note === '';
-      }
       if (f.kind === 'choice') {
         f.choices.forEach(function (c, i) {
           var card = refs.cards[i];
@@ -900,12 +901,18 @@
       } else {
         box.append(inputLabel(item, f), input);
       }
+      // F25: a sentence about this box, under it (as the register form does)
+      if (typeof f.error === 'string' && f.error !== '') box.append(make('div', 'rferr', f.error));
+      // C4 (F31): what is known of the typed value, in grey under the box, with no label
+      if (typeof f.caption === 'string' && f.caption !== '') box.append(make('div', 'sfnote', f.caption));
+      // C3 (F23): the hint of a box sits under it, in the small line of the register form
+      if (typeof f.hint === 'string' && f.hint !== '') box.append(make('div', 'rfhint', f.hint));
       wrap.append(box);
     });
     return wrap;
   }
 
-  // A row with its buttons inside it, aligned right (step 17.3b.2 and 17.3b.3; D213 (5): "the sheet's
+  // A row with its buttons inside it, aligned right (step 17.3b.2 and 17.3b.3;: "the sheet's
   // floats spilled over,
   // fixed in the build"): the name, a quiet line under it, and a small button for each act of the row.
   function drawRowButtons(item) {
@@ -928,7 +935,7 @@
 
   // 17.6 B4 (F20 A): a small capital heading with its button at the right edge of the rows, and a slip row with the
   // node on the left and its time, in grey, on the right.
-  // 17.6 B4 (the structure rule, owner 2026-12-07): a table with columns for the lists of one kind, a red block for the
+  // 17.6 B4 (the structure rule, user 2026-12-07): a table with columns for the lists of one kind, a red block for the
   // warnings of one screen, and the top row (the way back at the left, the acts at the right).
   function drawTable(item) {
     var box = make('div', 'dtbox');
@@ -1049,7 +1056,7 @@
     return kids;
   }
 
-  // The bracket tab row (D45): the two tabs; on the right the two backup buttons (D66), then the first 8 characters of the
+  // The bracket tab row: the two tabs; on the right the two backup buttons, then the first 8 characters of the
   // identity key and, if its log did not pass, the red label. It is drawn as the first thing in the panel.
   function drawTabs(info, locked, backup) {
     var nav = make('nav', 'tabs');
@@ -1078,8 +1085,8 @@
     return nav;
   }
 
-  // ---- the node view (D58, D60) ----
-  // Everything comes from the view and is drawn as text. The log name is never here (D50).
+  // ---- the node view ----
+  // Everything comes from the view and is drawn as text. The log name is never here.
   var TONES = ['operational', 'failure', 'learning', 'retired', 'dim'];
 
   function drawFields(item) {
@@ -1089,6 +1096,15 @@
       // the room's code: its digits in the large type, the rest of the value after them
       if (typeof r.digits === 'string') {
         value.append(make('span', 'codedigits', r.digits), make('span', 'codeafter', r.value.slice(r.digits.length)));
+      }
+      // C2 (F17): a row can hold one button, the node it names (opens it) or a copy button after its text
+      var act = r.link || r.copy;
+      if (act) {
+        var b = make('button', 'small', act.label);
+        b.setAttribute('type', 'button');
+        b.disabled = !act.enabled;
+        onClick(b, function () { press(act.id); });
+        value.append(b);
       }
       grid.append(make('span', 'kvl', r.label), value);
     });
@@ -1104,13 +1120,24 @@
       var message = make('span', 'sigmsg', r.message);
       if (r.successor !== null) message.append(make('div', 'sigsub', r.successor));
       if (r.after !== null) message.append(make('div', 'sigsub', r.after));
+      // C2 (F15): the file a signal names, with its real size, and the button that saves it
+      if (r.file !== null && r.file !== undefined) {
+        message.append(make('div', 'sigsub', r.file));
+        if (r.save !== null && r.save !== undefined) {
+          var save = make('button', 'small', r.save.label);
+          save.setAttribute('type', 'button');
+          save.disabled = !r.save.enabled;
+          onClick(save, function () { press(r.save.id); });
+          message.append(save);
+        }
+      }
       row.append(make('span', 'sigts', r.time), make('span', 'sigtype t-' + tone, r.type), message);
       kids.push(row);
     });
     return kids;
   }
 
-  // The patterns line of the node view (step 17.4b, D221): the heading and the line are always seen;
+  // The patterns line of the node view (step 17.4b): the heading and the line are always seen;
   // "see all" opens the panel in place and the same button, reading "hide", closes it.
   // Plain text only; nothing is sent to the core.
   function drawPatterns(item) {
@@ -1118,7 +1145,7 @@
     var row = make('div', 'patrow');
     var toggle = make('button', 'patbtn', item.showLabel);
     toggle.setAttribute('type', 'button');
-    // 17.6 B3 (S4.12): "see all" ends the line, as in the approved D219 line, not a line of its own
+    // 17.6 B3 (S4.12): "see all" ends the line, as in the approved line, not a line of its own
     row.append(make('p', 'micro patname', item.heading), make('p', 'patline', item.line), toggle);
     var panel = make('div', 'patpanel');
     panel.hidden = true;
@@ -1170,10 +1197,12 @@
     onClick(back, function () { press(p.back.id); });
     var top = make('div', 'viewhead');
     top.append(back);
-    // The buttons at the right of the top row: the library button (D114 (e)) and "post signal", only when the view offers it
-    // (D58). They are two separate buttons in one group, with the gap that "register" and "cancel" have.
+    // The buttons at the right of the top row: the library button  and "post signal", only when the view offers it
+    //. They are two separate buttons in one group, with the gap that "register" and "cancel" have.
     var actions = make('span', 'actions');
-    [p.libraryAction, p.copyIdAction, p.witnessAction, p.checkinAction, p.action].forEach(function (a) {
+    [
+      p.libraryAction, p.copyIdAction, p.witnessAction, p.roomWitnessAction, p.checkinAction, p.action,
+    ].forEach(function (a) {
       if (!a) return;
       var el = make('button', '', a.label);
       el.setAttribute('type', 'button');
@@ -1200,7 +1229,7 @@
     if (check !== null && check.warning !== null) wrap.append(make('p', 'error', check.warning));
 
     p.items.forEach(function (item) {
-      if (item.kind === 'text') wrap.append(drawItem(item, p)); // the green line after a posted signal (D60 m)
+      if (item.kind === 'text') wrap.append(drawItem(item, p)); // the green line after a posted signal (m)
       else if (item.kind === 'fields') wrap.append(drawFields(item));
       else if (item.kind === 'redblock') wrap.append(drawRedBlock(item));
       else if (item.kind === 'patterns') wrap.append(drawPatterns(item));
@@ -1283,7 +1312,7 @@
     var question = view.question ? drawQuestion(view.question) : null;
     if (view.tabs) kids.push(drawTabs(view.tabs, open !== null || view.tabs.locked === true, view.backup));
     if (view.panel.id === 'node') {
-      // The folder question comes before the screen's own content, which is dimmed while it shows (D70, the 6.4 sheet).
+      // The folder question comes before the screen's own content, which is dimmed while it shows (the 6.4 sheet).
       if (question) kids.push(question);
       appendDimmed(kids, view.panel, [drawNode(view.panel)]);
     } else if (view.panel.top) {

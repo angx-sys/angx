@@ -2,21 +2,21 @@ import { canonicalize } from './log.js';
 import { sign, verify } from './crypto.js';
 import { checkStamp, entryFingerprint, STAMP_KEYS } from './stamp.js';
 
-// The proofs inside a witness entry (step 14.2; D144, ENTRY-FORMAT section 15.1 and 15.2). A receipt is a block that is
+// The proofs inside a witness entry (step 14.2;, ENTRY-FORMAT section 15.1 and 15.2). A receipt is a block that is
 // not a log entry: a body of five fields, signed twice over the same bytes "angx/receipt/v1" + 0x00 + canonical(body),
 // once by the base (base/identity) and once by the observed node. A "real" carries it as four flat fields; a "not
-// real" (and a word about a base) carries the base's stamp (src/stamp.js, D195) as two flat fields. Nothing here
-// shows a trust indicator (D38, Safety 6).
+// real" (and a word about a base) carries the base's stamp (src/stamp.js) as two flat fields. Nothing here
+// shows a trust indicator (Safety 6).
 
 export const RECEIPT_PREFIX = 'angx/receipt/v1';
 
-// The approved sentences of step 14.2 (D144, owner 2026-11-08), used by the writer (src/store.js), the room client
+// The approved sentences of step 14.2 (user 2026-11-08), used by the writer (src/store.js), the room client
 // (src/checkin.js) and the witness act (src/witness-act.js). The CLI adds "Error: ".
 export const SENTENCES = {
   guard: 'Another of your nodes already witnessed this node. Use that node. Nothing was written.',
   ownNotReal: 'This node is yours. You cannot say "not real" about your own work. Nothing was written.',
   ownReal: 'This node is yours. You cannot say "real" about your own work. Nothing was written.',
-  // S16, S17a, S17b (D195, owner 2026-11-21): a word that needs the stamp of a base the writer is checked in at
+  // S16, S17a, S17b (user 2026-11-21): a word that needs the stamp of a base the writer is checked in at
   noStamp: 'A "not real" needs you checked in at a base whose hall holds this node. Nothing was written.',
   noStampNotRealBase: 'A "not real" about a base needs you checked in at that base. Nothing was written.',
   noStampRealBase: 'A "real" about a base needs you checked in at that base. Nothing was written.',
@@ -80,7 +80,7 @@ export function receiptFields(receipt) {
   };
 }
 
-// The four flat fields of a slip, as the slip group of a line entry carries them (the slip stays for lines, D195).
+// The four flat fields of a slip, as the slip group of a line entry carries them (the slip stays for lines).
 export function slipFields(slip) {
   return {
     slip_base: slip.body.base_id, slip_session: slip.body.session, slip_ts: slip.body.ts, slip_sig: slip.sig,

@@ -6,18 +6,18 @@ import {
 } from './partners-facts.js';
 import { MAX_BASE_LOG_ENTRIES, MAX_BASE_LOG_BYTES } from './partners.js';
 
-// The collection writers (step 15.6; D171; ENTRY-FORMAT 17 and 18). The BASE'S side, with the base's own
+// The collection writers (step 15.6;; ENTRY-FORMAT 17 and 18). The BASE'S side, with the base's own
 // collection key:
 // `added`, `removed` and `retired`, and the base's own command, `applyMoveRule`, which applies the move rule once and
-// stops (D120 (d): a plain command first, a service later). Each writer asks the rules model about the entry before it
+// stops (: a plain command first, a service later). Each writer asks the rules model about the entry before it
 // writes it (src/partners-facts.js; rule 27), so the writer and the model cannot drift: it appends one entry or writes
 // nothing. Every node is judged on its own scoped facts (the node, the witnesses that spoke about it, and what the
 // lines of the held bases cite), never the whole room. The STEWARD'S side is `signConsent` and the consent text (the
-// Steward Sig, ENTRY-FORMAT 17.5); the road that carries a signature to a base is open for 15A.1 (D171 (1)).
-// `readCollection` is the reader result: plain data, one answer per entry, "checked" and no stronger word (D38,
+// Steward Sig, ENTRY-FORMAT 17.5); the road that carries a signature to a base is open for 15A.1.
+// `readCollection` is the reader result: plain data, one answer per entry, "checked" and no stronger word (
 // Safety 6).
 // No date and no clock judges anything (C-5): the only "now" is what the caller holds. The sentences are W1 to W12 and
-// W19 to W26 of D171, approved by the owner. A refusal whose code is not in the table carries its code as its message.
+// W19 to W26 of, approved by the user. A refusal whose code is not in the table carries its code as its message.
 
 const N = ' Nothing was written.';
 const W = {
@@ -45,7 +45,7 @@ const CONSENT = Object.freeze({
   question: 'Sign this? Type yes or no: ',
 });
 
-// What a steward is shown before he signs a consent (W19 to W26 of D171); nothing prints it until 15A.
+// What a steward is shown before he signs a consent (W19 to W26 of); nothing prints it until 15A.
 export function consentText({ nodeName, baseId }) {
   return {
     lines: [
@@ -206,7 +206,7 @@ async function commit(base, ctx, entry) {
 }
 
 // ask the model about an entry as if it were written. An `added` entry is accepted only if it is judged right on its
-// own past AND the node sits in the hall now, on everything held (the rule is live, D119 (6)).
+// own past AND the node sits in the hall now, on everything held (the rule is live).
 function judge(heldAll, baseId, entry, { target, assumeConsent = false } = {}) {
   const candidate = { baseId, log: 'collection', body: entry, consent: assumeConsent ? 'ok' : undefined };
   const m = buildFacts(heldAll, { candidate });
@@ -253,7 +253,7 @@ function findPair(scoped, ctx, base, target) {
 // ---------- the plans: what would be written, checked, with nothing written ----------
 
 // The context of one judgment. With no `loadNodes` it is the base's own logs put beside what the caller holds. With one
-// (step 15.7, D172 (6)) the node logs this judgment needs are fetched now, for this target, against the bases held (the
+// (step 15.7) the node logs this judgment needs are fetched now, for this target, against the bases held (the
 // base's own among them); `given` is a context the caller already made and is reused so a pass reads the base's own
 // logs once.
 async function contextFor(base, held, target, given) {
@@ -386,11 +386,11 @@ export async function retireBase(base, held, options = {}) {
 // ---------- the base's own command ----------
 
 // Applies the move rule once and stops. Removals first, then additions; it writes every one the rule calls for
-// (the base steward chooses nobody, D171 (5)); `dry` only reports. A node that does not qualify is skipped with its
+// (the base steward chooses nobody); `dry` only reports. A node that does not qualify is skipped with its
 // code, never an error. A consent-required node with no signature handed in
 // (`stewardSigs[nodeId] = {real_1, real_2, sig}`) waits.
 //
-// Step 15.7 (D172 (6) (7)): optional inputs, none of which change a judgment; without them it behaves as before.
+// Step 15.7 ((7)): optional inputs, none of which change a judgment; without them it behaves as before.
 //   among       the node ids to look at (all others are left alone)
 //   index       the quick filter: { realWitnesses(node), hasLaterWord(witness, node, seq) } (src/hall-update.js), so a
 //               node with fewer than two witnesses who said "real", and a standing node no cited witness has changed

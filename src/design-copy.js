@@ -1,8 +1,8 @@
 import { blockFromBytes, verifyEntries } from './log.js';
 
-// A design log received from another client or left in a room (step 14.4; D144 A1 and C13, ENTRY-FORMAT 15.3 and 15.6).
+// A design log received from another client or left in a room (step 14.4; A1 and C13, ENTRY-FORMAT 15.3 and 15.6).
 // Two things live here: which design a node cites, and the check of a design log taken from a peer. The check looks at
-// the length and the byte length BEFORE any block is downloaded (D143 (10), (13)): Hypercore commits both only
+// the length and the byte length BEFORE any block is downloaded ((13)): Hypercore commits both only
 // after the signature over the tree has been checked, so a peer cannot name a smaller size than the log has
 // (checked in source: hypercore 11.39.0 lib/core.js, as in src/room.js). Nothing here writes a file or lists a copy.
 
@@ -38,7 +38,7 @@ const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 // 'bad-signer', 'bad-entries', 'timeout' (the download took longer than `downloadMs`:
 // a peer announced a log and does not serve it; the blocks that came stay in the store, unlisted).
 // The length used is the one recorded before the download: whatever a peer appends later
-// is never downloaded. `stopped()` ends the waiting (the sync was stopped, or the copy is over).
+// is never downloaded. `stopped` ends the waiting (the sync was stopped, or the copy is over).
 export async function takeDesign(core, designId, {
   maxEntries = MAX_DESIGN_ENTRIES, maxBytes = MAX_DESIGN_BYTES, stopped = () => false, pollMs = 50, minLength = 1,
   downloadMs = DESIGN_DOWNLOAD_MS,

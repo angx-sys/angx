@@ -4,15 +4,15 @@ import { buildModel } from './rules-model.js';
 import { checkLineProofs } from './line-proof.js';
 
 // The facts the rules model reads (src/rules-model.js), made from the real logs a client or a base device holds
-// (step 15.4, D169). A writer asks the model about the entry it is about to write, so the writer and the model cannot
+// (step 15.4). A writer asks the model about the entry it is about to write, so the writer and the model cannot
 // drift (rule 27).
-// It shows no trust indicator (D38, Safety 6): it only turns held entries into facts and asks.
+// It shows no trust indicator (Safety 6): it only turns held entries into facts and asks.
 //
 // What is held (plain data, nothing is fetched here):
 //   bases:    [{id, collectionId, partnersId, collection: blocks, partners: blocks}]   a block is {bytes, body, sig}
-//   nodes:    [blocks, ...]                                                              one array for each node log
+//   nodes:    [blocks,...]                                                              one array for each node log
 //   stewards: {nodeId: stewardId}   only what the writer's own client knows; an unknown node is its own steward
-//             (D136 S6)
+//             (S6)
 //   checkins: [{session, base, node}]   the connections a base device sees now (the only clock-free "now", C-5)
 //   copies:   [{node, base, session}]   copies the room of a base holds, beyond what its own `added` entries say
 // A log that does not pass its own check is treated as not held. A citation with no matching entry, or with another
@@ -21,7 +21,7 @@ import { checkLineProofs } from './line-proof.js';
 // What a reader cannot see is assumed, and is the limit of this file (the resolver of Task 16 may know more): a held
 // withdrawal or cut was made by someone checked in at his home base when it was written, because the base wrote it; a
 // node an `added` entry names has a copy in that room, because that base says so, in its own hall only (C-4); the
-// accepter's slip stands for his visit at the proposer's base and for nothing more (D165, D196 decision 4 B): it gives
+// accepter's slip stands for his visit at the proposer's base and for nothing more (decision 4 B): it gives
 // no place and no hall seat, and the copy of an acceptance already written is assumed (`copy_assumed`).
 
 export const blockHash = (bytes) => blake2b256(Buffer.from(bytes).toString('hex'));
@@ -39,9 +39,9 @@ const sound = (blocks, kind, id) => {
   } catch { return false; }
 };
 
-// Step 17.8 (B6, owner 2026-12-08, D240): the model grows with the square of the facts (probe of 17.5d.2: 2,000 entries
+// Step 17.8 (B6, user 2026-12-08): the model grows with the square of the facts (probe of 17.5d.2: 2,000 entries
 // 2.7 s and 153 MB, 5,000 entries 15.5 s and 539 MB, 10,000 entries the process dies and cannot say so). So more than
-// this many facts are refused before the model runs. The two sentences are the owner's, exactly.
+// this many facts are refused before the model runs. The two sentences are the user's, exactly.
 export const MAX_MODEL_FACTS = 3000;
 export const TOO_LONG_READ = 'These logs are too long for this client to check.';
 export const TOO_LONG_WRITE = `${TOO_LONG_READ} Nothing was written.`;
@@ -96,7 +96,7 @@ export function buildFacts(held, { candidate = null, maxFacts = MAX_MODEL_FACTS 
     }
   }
   const baseIds = new Set((held.bases ?? []).map((b) => b.id));
-  // D166 (4): the declared word looks only at the acceptances, withdrawals and cuts of the base's own partner log;
+  //: the declared word looks only at the acceptances, withdrawals and cuts of the base's own partner log;
   // `joined` has no effect. The model sees no `joined` entry, so a real length is turned into the number of entries
   // it sees.
   const partnersByBase = new Map(logs.filter((l) => l.kind === 'partners').map((l) => [l.baseId, l.blocks]));
@@ -192,7 +192,7 @@ export function buildFacts(held, { candidate = null, maxFacts = MAX_MODEL_FACTS 
             f.receipt = b.receipt_id;
           }
           if (b.stamp_base !== undefined) {
-            // D195 (1): a stamp is the base's word that this node was connected to it when the entry was written; its
+            //: a stamp is the base's word that this node was connected to it when the entry was written; its
             // session is made from the stamp itself, and is a visit, never a copy
             const session = `stamp:${b.stamp_base}:${b.stamp_sig}`;
             f.stamp = session;
@@ -213,7 +213,7 @@ export function buildFacts(held, { candidate = null, maxFacts = MAX_MODEL_FACTS 
             kind: 'added', base: b.base_id, node: b.target_node_id, real: [ref(b.real_1), ref(b.real_2)],
             partners_length: modelWord(b.base_id, b.partners_length),
           };
-          // D171 K11, K12: a Steward Sig that is present checks or it does not; an offer of a consent (a candidate that
+          // K11, K12: a Steward Sig that is present checks or it does not; an offer of a consent (a candidate that
           // assumes it) is for finding the pair of "real" a steward is asked to sign, and is never written
           if (isCandidate && candidate.consent === 'ok') fact.consent = 'ok';
           else if (b.steward_sig !== undefined) fact.consent = checkLineProofs(b).ok ? 'ok' : 'bad';
@@ -246,7 +246,7 @@ export function buildFacts(held, { candidate = null, maxFacts = MAX_MODEL_FACTS 
         checkin(session, b.proposer_node_id, b.base_id);
         const slipSession = `slip:${b.slip_base}:${b.slip_session}`;
         checkin(slipSession, b.accepter_node_id, b.slip_base);
-        // D213 (1), S9: the second peer of each side was checked in at that side's base, shown by a slip of their own
+        //, S9: the second peer of each side was checked in at that side's base, shown by a slip of their own
         const second1 = `slip:${b.from_base_id}:${b.proposer2_slip_session}`;
         checkin(second1, b.proposer2_node_id, b.from_base_id);
         const second2 = `slip:${b.base_id}:${b.accepter2_slip_session}`;
@@ -259,12 +259,12 @@ export function buildFacts(held, { candidate = null, maxFacts = MAX_MODEL_FACTS 
             own: [ref(b.own_cited_1), ref(b.own_cited_2)], proposer_real: ref(b.proposer_real),
             second: { by: b.proposer2_node_id, session: second1 },
             after: listed(ref(b.proposer_home), ref(b.proposer2_home)),
-            ...(b.replaces === undefined ? {} : { replaces: ref(b.replaces) }), // D190
+            ...(b.replaces === undefined ? {} : { replaces: ref(b.replaces) }), //
           });
         }
         logged(seq, {
           kind: 'accept', proposal: pSeq, by: b.accepter_node_id, session, ...word,
-          // D196 decision 4 (B): the slip is a visit; the copy is assumed here, and only the accepter's own
+          // decision 4 (B): the slip is a visit; the copy is assumed here, and only the accepter's own
           // client checks it, before it signs (src/partners.js signAcceptance)
           copy_assumed: true,
           second: { by: b.accepter2_node_id, session: second2 },
@@ -275,9 +275,9 @@ export function buildFacts(held, { candidate = null, maxFacts = MAX_MODEL_FACTS 
         const line = entryOfCitation(b.line)?.block.body;
         const session = isCandidate && candidate.session !== undefined ? candidate.session : `act:${log.id}:${i}`;
         if (!isCandidate && line) {
-          // a withdrawal is made at the signer's own end of the line; a cut (D195 (5)) at the base whose partner log
+          // a withdrawal is made at the signer's own end of the line; a cut  at the base whose partner log
           // holds it, which the model then compares with the cutter's home base
-          // D214 (8): the acceptance's second peer withdraws at the receiving base too
+          //: the acceptance's second peer withdraws at the receiving base too
           const accepters = [line.accepter_node_id, line.accepter2_node_id];
           const where = b.action === 'cut' ? b.base_id
             : (accepters.includes(b.by_node_id) ? line.base_id : line.from_base_id);

@@ -5,7 +5,7 @@ import { saveHeldLogs, saveHeldBase, readHeldBase } from './held-logs.js';
 import { logsToLeave } from './checkin.js';
 import { plain } from './query.js';
 
-// What `checkin` does after a copy was left (step 15A.2; D184): the copy is written in copies.json, the base's offer
+// What `checkin` does after a copy was left (step 15A.2;): the copy is written in copies.json, the base's offer
 // of a consent is shown and answered, and the node's home hall is recorded once the base's hall holds the node.
 // The wording is src/steward-flow.js; this file only gathers what it needs from the folder and the connection.
 
@@ -40,7 +40,7 @@ async function describeNode(store, nodeId, ownList, baseNames) {
   return { name: register?.description ?? shortId(nodeId), homeBase, homeBaseId: home?.hall_base_id ?? null, blocks };
 }
 
-// W13 (D212): what `see <number>` shows about a witness on the consent screen, one line each: the witness by name, the
+// W13: what `see <number>` shows about a witness on the consent screen, one line each: the witness by name, the
 // home base by name (when known), the word, the message and the date of the cited entry, then the two ids. `d` is what
 // describeNode gave; `citation` is "<node id>:<position>:<hash>". A home base that is not known leaves its two lines
 // out; an entry that cannot be read leaves out the three lines that come from it. The stored word "not-real" is said
@@ -50,7 +50,7 @@ export function witnessFullLines(d, citation) {
   const entry = Array.isArray(d.blocks) ? d.blocks[Number(at)]?.body : undefined;
   const readable = entry?.type === 'witness' && typeof entry.word === 'string' && typeof entry.message === 'string'
     && typeof entry.ts === 'string';
-  // 17.5d.2a (D234): every name and the message come from someone else's log; they are shown through `plain`
+  // 17.5d.2a: every name and the message come from someone else's log; they are shown through `plain`
   const lines = [`Witness: ${plain(d.name)}`];
   if (d.homeBase !== null && d.homeBase !== undefined) lines.push(`Home base: ${plain(d.homeBase)}`);
   if (readable) {
@@ -64,7 +64,7 @@ export function witnessFullLines(d, citation) {
 
 const nameOfBase = (identityBlocks, baseId) => identityBlocks?.[0]?.body?.name ?? shortId(baseId);
 
-// N5, N5a and N5b (D186): a damaged list of the bases where copies were left is never overwritten and never deleted.
+// N5, N5a and N5b: a damaged list of the bases where copies were left is never overwritten and never deleted.
 export const COPIES_QUESTION = 'Your list of the bases where you left copies is damaged. Start a new list? '
   + 'The damaged one is kept aside. Type yes or no: ';
 const COPIES_STARTED = 'A new list was started. Each base is added again at your next copy there.';
@@ -90,11 +90,11 @@ export async function copiesOrAsk(dir, io, { date }) {
 
 const today = (io) => new Date(typeof io.now === 'function' ? io.now() : Date.now()).toISOString().slice(0, 10);
 
-// S-W3 (D185): said once when logs were newly kept.
+// S-W3: said once when logs were newly kept.
 const LOGS_KEPT = "The logs of this base's hall were kept on this device.";
 const askedLogs = new WeakSet(); // the base serves them once on a connection
 
-// The node logs of this base's hall and of the witnesses behind them, kept on this device (D185 S1 B). Never throws:
+// The node logs of this base's hall and of the witnesses behind them, kept on this device (S1 B). Never throws:
 // a base that cannot serve them leaves the device as it was. Says S-W3 only when something new was kept.
 const hallLogsOf = new WeakMap(); // the logs this base served on a connection, for the sentence of step 16.7 (W-a)
 // How many entries of a node's log this base holds, as it served them on this connection (0 when it served none).
@@ -127,13 +127,20 @@ export const baseLogsOf = (conn, store) => {
 };
 
 // A check-in where a copy of this node is already held in this room: the base's logs and the logs of its hall are kept
-// again, so what the device holds is not older than this visit (D185 S1 B). Nothing is asked and nothing is written to
+// again, so what the device holds is not older than this visit (S1 B). Nothing is asked and nothing is written to
 // a node log.
 export async function onCheckIn({ store, dir, conn, name, io }) {
   const copies = await copiesOrAsk(dir, io, { date: today(io) });
   if (copies === null) return;
   if (!copies.some((c) => c.node === name && c.base_id === conn.slip.body.base_id)) return;
   try { keepBase(dir, await baseLogsOf(conn, store)); } catch { /* tried again at the next check-in */ }
+  await keepHallLogs({ dir, conn, io });
+}
+
+// C4 (F33): the base's own logs and the logs of its hall are kept again on this device, as a check-in does, so that a
+// word that cites the hall (a "not real" about a node) is made from what the base holds now. Never throws.
+export async function refreshHeldHall({ store, dir, conn, io }) {
+  try { keepBase(dir, await baseLogsOf(conn, store)); } catch { /* the logs held stay as they were */ }
   await keepHallLogs({ dir, conn, io });
 }
 
@@ -147,7 +154,7 @@ export async function afterCopy(ctx) {
   }
 }
 
-// A copy left while witnessing (step 16.7, OWNER DECISION 1 B): the copy is recorded as a check-in copy is, and the
+// A copy left while witnessing (step 16.7, USER DECISION 1 B): the copy is recorded as a check-in copy is, and the
 // hall's logs are kept. No consent is asked and the home hall is not written; the next check-in asks that one question.
 export async function afterWitnessCopy({ store, dir, conn, name, io }) {
   try {
@@ -178,7 +185,7 @@ async function afterCopyInner({ store, dir, conn, name, io }) {
     if (!info.has(id)) info.set(id, await describeNode(store, id, ownList, baseNames));
     return info.get(id);
   };
-  // W10 (D212): the screen names the base, so the base's own logs are taken now, once, on this connection (the base
+  // W10: the screen names the base, so the base's own logs are taken now, once, on this connection (the base
   // serves each log once; the logs are used again below). A base that cannot serve them is shown by the first 8
   // characters of its Base ID, and the old way of fetching, after the signature, is kept for that case.
   let early = null;
@@ -264,7 +271,7 @@ async function afterCopyInner({ store, dir, conn, name, io }) {
   if (done.recorded !== null) await sendAgain({ store, conn, name });
 }
 
-// Step 15A.2c (D187 (1)): the home entry was written in this visit, so the copy this base holds lacks it. The node's
+// Step 15A.2c: the home entry was written in this visit, so the copy this base holds lacks it. The node's
 // log is sent to the room again on the same connection (checked by probe: the room takes a second copy frame and
 // keeps the longer log; a repeat of a held node is an update, not a new copy). Nothing is said: the copy sentence
 // was said already.

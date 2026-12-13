@@ -1,6 +1,6 @@
 import path from 'node:path';
 
-// The folder question (D70). A folder the native dialog returns is held in the main process until the owner answers yes.
+// The folder question. A folder the native dialog returns is held in the main process until the user answers yes.
 // This file holds that state, in memory only, and works out the text the window is shown for the folder.
 
 // The one state of every pick (data, export, import). `phase` is idle, dialog (a dialog is open), held (a pick waits for the
@@ -10,7 +10,7 @@ export function createPickHolder() {
   const state = { phase: 'idle', token: 0, held: null };
   return {
     state,
-    // A reload, a navigation of the main frame or a lost window process (D70). Work already running is not interrupted.
+    // A reload, a navigation of the main frame or a lost window process. Work already running is not interrupted.
     drop() {
       if (state.phase === 'held' || state.phase === 'dialog') {
         state.phase = 'idle';
@@ -21,8 +21,8 @@ export function createPickHolder() {
   };
 }
 
-// The folder as the dialog returned it, for the owner to read (D70): the home folder written as "~", the full path outside
-// home, a trailing separator dropped, a control character shown as a space, any 64-character key shown as [hidden] (D48).
+// The folder as the dialog returned it, for the user to read: the home folder written as "~", the full path outside
+// home, a trailing separator dropped, a control character shown as a space, any 64-character key shown as [hidden].
 // It is never resolved through links and never cut.
 export function shownFolder(folder, homeDir) {
   const strip = (p) => {

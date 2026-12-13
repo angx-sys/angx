@@ -1,4 +1,4 @@
-// The patterns of one node log (step 17.4b, D219 (3), D221): counts and dates, read from logs this device
+// The patterns of one node log (step 17.4b): counts and dates, read from logs this device
 // already holds and has checked. It counts and it never judges: no score, no rank, no total across nodes,
 // no word of meaning (Safety 6). One place for every node view (own nodes, nodes opened in a room).
 // It writes nothing and trusts nothing it was not given checked. The sentences are the screen's
@@ -11,8 +11,8 @@ const TYPES = ['operational', 'learning', 'failure', 'retired'];
 const STAMP = /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}:\d{2}Z$/;
 const CITE = /^[0-9a-f]{64}:[0-9]+$/;
 const DAY = 86400000;
-export const LONG_GAP_DAYS = 90; // D219 (1): a gap is long when it is over 90 days
-export const EVEN_MIN_SIGNALS = 6; // D219 (1): "even" needs six or more signals
+export const LONG_GAP_DAYS = 90; //: a gap is long when it is over 90 days
+export const EVEN_MIN_SIGNALS = 6; //: "even" needs six or more signals
 
 const text = (v) => typeof v === 'string';
 

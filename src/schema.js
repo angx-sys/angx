@@ -53,14 +53,14 @@ function checkValues(body, field, allowed) {
 }
 
 // Checks one text field. Returns a failure object, or null when the field is fine.
-// The messages are the owner's wording (D55, D56): an empty required field is "is required", an empty optional one that is
+// The messages are the user's wording: an empty required field is "is required", an empty optional one that is
 // present is "cannot be empty", too long is "must be at most N characters, currently X".
 function checkText(body, field, max, optional = false) {
   if (body[field] === undefined || body[field] === null) return fail(field, 'required', 'is required');
   if (typeof body[field] !== 'string') return fail(field, 'type', 'must be text');
   const t = body[field].trim().normalize('NFC');
   if (/[\u0000-\u001F\u007F-\u009F]/.test(t)) return fail(field, 'characters', 'must not contain control characters');
-  // A lone surrogate (one half of a two-part character) is refused (D93, ENTRY-FORMAT section 2).
+  // A lone surrogate (one half of a two-part character) is refused (ENTRY-FORMAT section 2).
   if (!t.isWellFormed()) return fail(field, 'characters', 'must not contain broken characters');
   const len = [...t].length;
   if (len < 1) return fail(field, 'length', optional ? 'cannot be empty' : 'is required');
@@ -74,7 +74,7 @@ function checkOptionalText(body, field, max) {
   return checkText(body, field, max, true);
 }
 
-// built_from when registering (D63): a web link, a hyper link or a node id, in lowercase. Judged on the text as it will be stored.
+// built_from when registering: a web link, a hyper link or a node id, in lowercase. Judged on the text as it will be stored.
 // Reading a log does not use this; it keeps the spec's rule (any text of 1 to 256 characters).
 function checkBuiltFromShape(body, field = 'built_from') {
   const t = body[field].trim().normalize('NFC');
@@ -96,8 +96,8 @@ function checkBuiltFrom(body, registering) {
   return checkBuiltFromShape(body);
 }
 
-// The node types of each log (ENTRY-FORMAT section 5; D173 adds "tools", and on the commons list "knowledge",
-// which D195 (6) renamed from "informational"; D209 removes "other" entirely, from both lists and from the design
+// The node types of each log (ENTRY-FORMAT section 5; adds "tools", and on the commons list "knowledge",
+// which renamed from "informational"; removes "other" entirely, from both lists and from the design
 // domain, because no node was ever registered with it outside throwaway test folders). The CLI prompt and the
 // client's dropdown offer exactly these.
 const OP_TYPES = ['food', 'water', 'shelter', 'health', 'energy', 'connectivity', 'tools'];
@@ -111,7 +111,7 @@ export const NODE_TYPES = Object.freeze({
 const SIGNAL_TYPES = ['operational', 'failure', 'learning', 'retired'];
 const POINTER_STANCES = ['worth-seeing', 'taken-back'];
 const WITNESS_WORDS = ['real', 'not-real', 'taken-back'];
-// D144, D195, ENTRY-FORMAT section 15.2: the receipt group goes with "real" (about a node); the stamp group goes
+//, ENTRY-FORMAT section 15.2: the receipt group goes with "real" (about a node); the stamp group goes
 // with "not-real" and with "real" about a base, which has no receipt; each is all its fields or none, they never
 // go together, and neither goes with "taken-back". The slip is no part of a witness entry any more (it stays for
 // lines).
@@ -160,7 +160,7 @@ function checkProofFields(body) {
   return null;
 }
 
-// The drive of a design (D144, D178 (2)): `drive` and `drive_version` come together, and `file_hash` (64 lowercase hex,
+// The drive of a design: `drive` and `drive_version` come together, and `file_hash` (64 lowercase hex,
 // BLAKE2b-256 of the version's one file) goes only with them. A reader accepts the pair without the hash (old entries);
 // the writer takes all three together or none.
 function checkDesignDrive(body, registering) {
@@ -191,10 +191,10 @@ function checkDesignDrive(body, registering) {
 
 // Checks ONE answer of the base identity form on its own, so a person is told at once (step 13.4, finding 13).
 // The limits are those of the entry (ENTRY-FORMAT section 14.2): name 64, description 120, location 64,
-// contact 64; name and location are required. Returns { ok: true } or a failure object with the rule
+// contact 128; name and location are required. Returns { ok: true } or a failure object with the rule
 // 'required' (an empty or missing required answer), 'too-long' (with `max`), or the rule of the same check the
 // entry uses (for example 'characters'). `value` may be undefined for an optional field that was left out.
-const BASE_FORM_LIMITS = { name: 64, description: 120, location: 64, contact: 64 };
+const BASE_FORM_LIMITS = { name: 64, description: 120, location: 64, contact: 128 };
 
 export function checkBaseField(field, value) {
   if (!Object.hasOwn(BASE_FORM_LIMITS, field)) throw new Error(`Not a base field: ${field}`);
@@ -218,7 +218,7 @@ export function checkClientType(value) {
 // Checks ONE register field on its own, so a person is told about a wrong answer as soon as they give it.
 // `known` holds the answers already given (node_type can only be checked once `known.log` is valid).
 // Returns { ok: true } or the same failure object validateBody gives.
-// An optional field (location since D182, contact, built_from) that is left out (undefined) is fine, as it is in a
+// An optional field (location since, contact, built_from) that is left out (undefined) is fine, as it is in a
 // register entry.
 export function checkRegisterField(field, value, known = {}) {
   const leftOut = value === undefined && (field === 'location' || field === 'contact' || field === 'built_from');
@@ -230,7 +230,7 @@ export function checkRegisterField(field, value, known = {}) {
     bad = checkNodeType(known.log, value);
   } else if (field === 'description') bad = checkText(body, 'description', 120);
   else if (field === 'location') bad = checkOptionalText(body, 'location', 64);
-  else if (field === 'contact') bad = checkOptionalText(body, 'contact', 64);
+  else if (field === 'contact') bad = checkOptionalText(body, 'contact', 128);
   else if (field === 'curation') bad = checkValues(body, 'curation', CURATIONS);
   else if (field === 'built_from') bad = checkBuiltFrom(body, true);
   else throw new Error(`Not a register field: ${field}`);
@@ -249,7 +249,7 @@ function checkAttachment(body) {
   return null;
 }
 
-// attachment_version and attachment_hash (D122 (d), ENTRY-FORMAT section 12): both or neither, and only with an
+// attachment_version and attachment_hash (ENTRY-FORMAT section 12): both or neither, and only with an
 // attachment. A link with neither stays valid, so no old entry is refused. Returns a failure object, or null.
 function checkAttachmentPair(body) {
   const hasVersion = 'attachment_version' in body;
@@ -309,8 +309,8 @@ export function checkSignalField(field, value, known = {}) {
   return bad || { ok: true };
 }
 
-// ---- the entries of a base's two logs and the `home` entry (D165, D166, D167; ENTRY-FORMAT sections 16 to 18) ----
-// The messages are W1 to W28 of ~/angx/review/15.3-decisions.md, approved by the owner (D167 (4)). Format only here:
+// ---- the entries of a base's two logs and the `home` entry (; ENTRY-FORMAT sections 16 to 18) ----
+// The messages are W1 to W28 of ~/angx/review/15.3-decisions.md, approved by the user. Format only here:
 // the signatures are src/line-proof.js, and whether a citation matches a log is the resolver's (Task 16).
 
 const HEX32 = /^[0-9a-f]{32}$/;
@@ -333,7 +333,7 @@ const PARTNER_ACTIONS = {
     'accepter_node_id', 'accepter_home', 'receipt_id', 'receipt_sig', 'observed_sig', 'slip_base', 'slip_session',
     'slip_ts', 'slip_sig',
     'accepter_sig',
-    // D213 (1), S9: the second peer of each side (ENTRY-FORMAT 16.3)
+    //, S9: the second peer of each side (ENTRY-FORMAT 16.3)
     'proposer2_node_id', 'proposer2_home', 'proposer2_slip_session', 'proposer2_slip_ts', 'proposer2_slip_sig',
     'proposer2_sig', 'accepter2_node_id', 'accepter2_home', 'accepter2_slip_session', 'accepter2_slip_ts',
     'accepter2_slip_sig', 'accepter2_sig',
@@ -384,7 +384,7 @@ function checkWord(body, lengthField, headField, lengthRequired) {
 const firstFailure = (...checks) => checks.find((c) => c !== null) ?? null;
 
 // The fields of an entry of a kind with actions: W1 for a field no action has, W4 or W5 for a wrong action, W7 for a
-// field that belongs to exactly one other action. The owner approved no sentence for a field that two or more other
+// field that belongs to exactly one other action. The user approved no sentence for a field that two or more other
 // actions have (for example `line` on a retired entry); it gets W1 and is listed in the review packet of step 15.3.
 function checkActionFields(body, noun, common, actions) {
   const owners = (key) => Object.keys(actions).filter((a) => actions[a].includes(key));
@@ -491,7 +491,7 @@ function checkPartner(body) {
   }
 }
 
-// `registering` is true only when an entry is being written (Log.append); reading a log leaves it off (D63).
+// `registering` is true only when an entry is being written (Log.append); reading a log leaves it off.
 export function validateBody(body, { registering = false } = {}) {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) return fail('body', 'type', 'must be an object');
 
@@ -533,7 +533,7 @@ export function validateBody(body, { registering = false } = {}) {
     const u = unknownKey('an identity');
     if (u) return u;
 
-    // D160 (4), D184: the client type is optional in the entry; when it is there it must be space or mobile.
+    //: the client type is optional in the entry; when it is there it must be space or mobile.
     if (!Object.hasOwn(body, 'client_type')) return { ok: true };
     return checkClientType(body.client_type);
   }
@@ -551,9 +551,9 @@ export function validateBody(body, { registering = false } = {}) {
     const badNodeType = checkNodeType(body.log, body.node_type);
     if (badNodeType) return badNodeType;
 
-    // Location is optional since D182 (2), like contact: left out, never empty or null.
+    // Location is optional since, like contact: left out, never empty or null.
     const bad = checkText(body, 'description', 120) || checkOptionalText(body, 'location', 64) ||
-      checkOptionalText(body, 'contact', 64);
+      checkOptionalText(body, 'contact', 128);
     if (bad) return bad;
 
     const badCuration = checkValues(body, 'curation', CURATIONS);
@@ -588,7 +588,7 @@ export function validateBody(body, { registering = false } = {}) {
     const badResolvedVia = 'resolved_via' in body ? checkResolvedVia(body) : null;
     if (badResolvedVia) return badResolvedVia;
 
-    // D165: the hash of the cited block, only with resolved_via; an old entry without it stays valid (section 16.1)
+    //: the hash of the cited block, only with resolved_via; an old entry without it stays valid (section 16.1)
     if ('resolved_via_hash' in body) {
       if (!('resolved_via' in body)) {
         return fail('resolved_via_hash', 'not-allowed', 'is only allowed with resolved_via');
@@ -603,8 +603,8 @@ export function validateBody(body, { registering = false } = {}) {
     return { ok: true };
   }
 
-  // A witness entry (D128, ENTRY-FORMAT section 13): one witness's word about another node. No signal_type and no
-  // attachment fields: any other key is refused as unknown (D122 (g)).
+  // A witness entry (ENTRY-FORMAT section 13): one witness's word about another node. No signal_type and no
+  // attachment fields: any other key is refused as unknown.
   if (type === 'witness') {
     if (body.seq === 0) return fail('seq', 'position', 'a witness entry cannot be at seq 0');
     const proofKeys = [...Object.keys(RECEIPT_FIELDS), ...Object.keys(STAMP_FIELDS)];
@@ -618,7 +618,7 @@ export function validateBody(body, { registering = false } = {}) {
     if (typeof body.observed_node_id !== 'string' || !HEX64.test(body.observed_node_id)) {
       return fail('observed_node_id', 'format', 'must be 64 lowercase hex characters');
     }
-    // A node can never witness itself: the same node id only (D119, D108 (c)).
+    // A node can never witness itself: the same node id only.
     if (body.observed_node_id === body.node_id) {
       return fail('observed_node_id', 'self', "must not be the node's own id");
     }
@@ -626,7 +626,7 @@ export function validateBody(body, { registering = false } = {}) {
     const badWord = checkValues(body, 'word', WITNESS_WORDS);
     if (badWord) return badWord;
 
-    // A taken-back word may have no message (D144); real and not-real still need one.
+    // A taken-back word may have no message; real and not-real still need one.
     if (!(body.word === 'taken-back' && body.message === undefined)) {
       const badMsg = checkText(body, 'message', 120);
       if (badMsg) return badMsg;
@@ -641,7 +641,7 @@ export function validateBody(body, { registering = false } = {}) {
         return fail('signal', 'format', 'must be the observed node id, a colon, and a whole number from 1');
       }
     }
-    // D165, D166: the hash of the cited signal, and the citation of the `added` entry that places a "not-real"
+    //: the hash of the cited signal, and the citation of the `added` entry that places a "not-real"
     // against a hall.
     // Both are optional and for new entries; an old entry without them stays valid (sections 13 and 16.1).
     if ('signal_hash' in body) {
@@ -657,10 +657,10 @@ export function validateBody(body, { registering = false } = {}) {
     return { ok: true };
   }
 
-  // A design entry and a design-version entry (D144, ENTRY-FORMAT section 15.3): the first entry and every later
+  // A design entry and a design-version entry (ENTRY-FORMAT section 15.3): the first entry and every later
   // one of a design log. A version repeats the whole set. A reader accepts any source text and a drive; the writer
   // (registering) takes only the three source shapes, and a drive only with all three of drive, drive_version and
-  // file_hash (D178 (2)).
+  // file_hash.
   if (type === 'design' || type === 'design-version') {
     if (type === 'design' && body.seq !== 0) return fail('seq', 'position', 'a design entry must be at seq 0');
     if (type === 'design-version' && body.seq === 0) {
@@ -687,7 +687,7 @@ export function validateBody(body, { registering = false } = {}) {
     return checkDesignDrive(body, registering) ?? { ok: true };
   }
 
-  // A base identity entry (D140, ENTRY-FORMAT section 14.2): the one entry of the log base/identity. The two ids
+  // A base identity entry (ENTRY-FORMAT section 14.2): the one entry of the log base/identity. The two ids
   // name the base's other two logs; they differ from each other and from the base id. No client_type, no status.
   if (type === 'base') {
     if (body.seq !== 0) return fail('seq', 'position', 'a base entry must be at seq 0');
@@ -698,7 +698,7 @@ export function validateBody(body, { registering = false } = {}) {
     if (u) return u;
 
     const bad = checkText(body, 'name', 64) || checkOptionalText(body, 'description', 120) ||
-      checkText(body, 'location', 64) || checkOptionalText(body, 'contact', 64);
+      checkText(body, 'location', 64) || checkOptionalText(body, 'contact', 128);
     if (bad) return bad;
 
     for (const k of ['collection_node_id', 'partners_node_id']) {
@@ -716,12 +716,12 @@ export function validateBody(body, { registering = false } = {}) {
     return { ok: true };
   }
 
-  // The entries of a base's two logs (D165, ENTRY-FORMAT sections 16 to 18). No fixed position: a base log has no
+  // The entries of a base's two logs (ENTRY-FORMAT sections 16 to 18). No fixed position: a base log has no
   // first entry.
   if (type === 'collection') return checkCollection(body) ?? { ok: true };
   if (type === 'partner') return checkPartner(body) ?? { ok: true };
 
-  // A home entry (D165 OD2, ENTRY-FORMAT 17.6): the hall a node names once. Never at seq 0.
+  // A home entry (OD2, ENTRY-FORMAT 17.6): the hall a node names once. Never at seq 0.
   if (type === 'home') {
     if (body.seq === 0) return fail('seq', 'position', 'a home entry cannot be at seq 0');
     for (const k of ['hall_base_id', 'hall_entry']) allowedKeys.add(k);
@@ -733,7 +733,7 @@ export function validateBody(body, { registering = false } = {}) {
     return checkCitation(body, 'hall_entry') ?? { ok: true };
   }
 
-  // A pointer (D144, ENTRY-FORMAT section 15.4): a node's word that a design is worth seeing, or that it takes
+  // A pointer (ENTRY-FORMAT section 15.4): a node's word that a design is worth seeing, or that it takes
   // that word back. Never at seq 0; the design id is never the entry's own node id. The writer's refusals (a
   // design it does not hold, one of its own seed, one not open to pointers, a retired node) are not judged
   // here: only the writer knows them.

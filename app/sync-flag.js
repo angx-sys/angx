@@ -2,9 +2,9 @@ import { mkdirSync, writeFileSync, renameSync, readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 
-// Which data folders have sync paused (step 17.4e, D226, owner decision 4 A). One small file in the client's own
+// Which data folders have sync paused (step 17.4e, user decision 4 A). One small file in the client's own
 // settings folder (never in a data folder, which must stay empty before the first identity):
-// { "paused": [folder, ...] }. A file that is missing or cannot be read means "not paused", so sync starts, which
+// { "paused": [folder,...] }. A file that is missing or cannot be read means "not paused", so sync starts, which
 // is what the privacy notice described. It holds folder paths only, never a key. A start that failed is never
 // written here.
 const NAME = 'sync.json';

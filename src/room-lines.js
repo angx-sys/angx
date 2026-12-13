@@ -13,7 +13,7 @@ import {
 import { blockHash } from './partners-facts.js';
 import { isHex64, MAX_ACTS, BUSY, BRING_FAILED, NO_PENDING, NOT_YOUR_ACT } from './room-wire.js';
 
-// The base side of the lines over the room (step 15.5; D170; ENTRY-FORMAT 14.4, 16.2 to 16.8). A checked-in client
+// The base side of the lines over the room (step 15.5;; ENTRY-FORMAT 14.4, 16.2 to 16.8). A checked-in client
 // may send a signed act (a proposal, an acceptance, a withdrawal, a cut, a `joined` request), ask for one of the
 // base's three own logs, or bring the logs of ANOTHER base that the writer needs. The base device runs the 15.4
 // writers (src/partners.js) on what it holds and answers `written` or `refused`; it writes nothing when it refuses.
@@ -25,19 +25,19 @@ const CITATION = /^([0-9a-f]{64}):(\d+):([0-9a-f]{64})$/;
 const PROPOSAL_KEYS = [
   'cited_1', 'cited_2', 'from_base_id', 'own_cited_1', 'own_cited_2', 'proposer_home', 'proposer_node_id',
   'proposer_real', 'proposer_sig',
-  // D213 (1), S9: the second peer of the proposer's base
+  //, S9: the second peer of the proposer's base
   'proposer2_home', 'proposer2_node_id', 'proposer2_sig', 'proposer2_slip_session', 'proposer2_slip_sig',
   'proposer2_slip_ts',
 ];
-const PROPOSAL_OPTIONAL = ['replaces']; // D190: the acceptance of the earlier line a proposal remakes
-// sorted, because the acceptance's keys are compared with this list as they sort (D213 (1), S9: the second peer of the
+const PROPOSAL_OPTIONAL = ['replaces']; //: the acceptance of the earlier line a proposal remakes
+// sorted, because the acceptance's keys are compared with this list as they sort (S9: the second peer of the
 // receiving base is the six `accepter2_` keys, which sort before `accepter_`)
 const ACCEPTANCE_KEYS = [
   'accepter2_home', 'accepter2_node_id', 'accepter2_sig', 'accepter2_slip_session', 'accepter2_slip_sig',
   'accepter2_slip_ts', 'accepter_home', 'accepter_node_id', 'accepter_sig', 'observed_sig', 'receipt_id',
   'receipt_sig', 'slip_base', 'slip_session', 'slip_sig', 'slip_ts',
 ];
-// The signed object of a withdraw and of a cut: a fixed list of keys for each kind (D177 (2)),
+// The signed object of a withdraw and of a cut: a fixed list of keys for each kind,
 // the optional ones named apart
 const ENDING_KEYS = {
   withdraw: { required: ['by_home', 'by_node_id', 'by_sig', 'line'], optional: ['reason'] },
@@ -52,9 +52,9 @@ const BASE_LOGS = ['identity', 'collection', 'partners'];
 const isWholeSeen = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
   && Object.entries(v).every(([id, lengths]) => isHex64(id) && lengths !== null && typeof lengths === 'object'
     && !Array.isArray(lengths) && BASE_LOGS.every((k) => Number.isSafeInteger(lengths[k]) && lengths[k] >= 0));
-// step 15A.3b (OWNER DECISION 3 C2): the logs behind every earlier line of a pair, not only one line's
+// step 15A.3b (USER DECISION 3 C2): the logs behind every earlier line of a pair, not only one line's
 const MAX_BRING_NODES = 24;
-const MAX_LOG_REQUESTS = 10; // requests for the base's own logs on one connection (D187 (1))
+const MAX_LOG_REQUESTS = 10; // requests for the base's own logs on one connection 
 // Step 15A.3c (part 6 review finding 3): sets of node-log frames on one connection, like MAX_LOG_REQUESTS. A set starts
 // at its first `node-log` frame; one over the limit is ignored whole (nothing is kept) and refused as busy at its end.
 const MAX_NODE_SETS = 10;
@@ -108,7 +108,7 @@ function removeScratch(dir, folder) {
 
 export class LineActs {
   #room;
-  #pending = new Map(); // proposer node id -> { proposal, noise }: in memory only (D170 (2))
+  #pending = new Map(); // proposer node id -> { proposal, noise }: in memory only 
   #brings = 0;
 
   constructor(room) {
@@ -137,7 +137,7 @@ export class LineActs {
     try {
       if (frame.t === 'log') return await this.#log(conn, frame, refuse);
       if (frame.t === 'hall-logs') return await this.#hallLogs(conn, refuse);
-      // node logs sent as frames before a bring (D186 (1)): not counted as acts, bounded by their own limits and, step
+      // node logs sent as frames before a bring: not counted as acts, bounded by their own limits and, step
       // 15A.3c, by MAX_NODE_SETS sets on one connection
       if (frame.t === 'node-log') return this.#nodeLog(conn, frame);
       if (frame.t === 'node-block') return this.#nodeBlock(conn, frame);
@@ -164,8 +164,8 @@ export class LineActs {
     }
   }
 
-  // ---- the base's own logs, read only (D170 (3)) ----
-  // Step 15A.2c (D187 (1)): a log is served again on the same connection only when it has grown since it was served,
+  // ---- the base's own logs, read only  ----
+  // Step 15A.2c: a log is served again on the same connection only when it has grown since it was served,
   // and at most MAX_LOG_REQUESTS requests for the logs are answered on one connection, every request counted, refused
   // or not. The core is attached to the connection once (checked by probe: attaching it again breaks the growth that
   // the client waits for); the second answer only says the new length.
@@ -188,7 +188,7 @@ export class LineActs {
     return undefined;
   }
 
-  // ---- the node logs of this base's hall and of the witnesses behind them (step 15A.2, D185 S1 B) ----
+  // ---- the node logs of this base's hall and of the witnesses behind them (step 15A.2 S1 B) ----
   // Only to a client that holds a copy in this room, once on a connection, and only logs this room holds and checked:
   // the nodes the hall holds now, then the witnesses its `added` entries cite. Public logs only, each at most so many
   // entries and bytes and no block larger than one frame, at most so many logs and bytes in all; a log over a limit is
@@ -212,7 +212,7 @@ export class LineActs {
     return conn.out.send({ t: 'hall-logs-done', count: items.length });
   }
 
-  // ---- node logs as frames, for a bring (step 15A.2, D186 (1)) ----
+  // ---- node logs as frames, for a bring (step 15A.2) ----
   // A client hands the node logs behind a line as frames: `node-log` names a log and its length, `node-block`
   // brings one block, `bring-nodes-done` closes the list. At most MAX_BRING_NODES logs, each within the limits of
   // the hall logs (entries, bytes, one block in one frame) and all within their total. Any frame that breaks a
@@ -271,7 +271,7 @@ export class LineActs {
     return conn.out.send({ t: 'bring-nodes-ok' });
   }
 
-  // ---- proposals wait in memory while their proposer stays checked in (D170 (2)) ----
+  // ---- proposals wait in memory while their proposer stays checked in  ----
   #propose(conn, frame, refuse) {
     const proposal = frame.proposal;
     if (!endingShape(proposal, { required: PROPOSAL_KEYS, optional: PROPOSAL_OPTIONAL })) return refuse('format');
@@ -309,7 +309,7 @@ export class LineActs {
     // step 15A.2: the proposer, still checked in, is told that a peer accepted (a limited number of requests on one
     // connection rules out asking again and again); it is told nothing more than that and the line's citation
     try { entry.out.send({ t: 'accepted', line: done.citation }); } catch { /* the proposer's connection is gone */ }
-    this.#hallUpdate(conn); // event 3 of D171 (12): the base wrote an accepted itself
+    this.#hallUpdate(conn); // event 3 of: the base wrote an accepted itself
     conn.brought = null;
     return conn.out.send({ t: 'written', line: done.citation });
   }
@@ -322,7 +322,7 @@ export class LineActs {
     const session = this.#room.sessionOf(conn.nodeId);
     const write = kind === 'withdraw' ? writeWithdrawn : writeCut;
     const done = await write(this.#room.base, held, { signed, session });
-    this.#hallUpdate(conn); // event 3 of D171 (12): the base wrote a withdrawn or a cut itself
+    this.#hallUpdate(conn); // event 3 of: the base wrote a withdrawn or a cut itself
     conn.brought = null;
     return conn.out.send({ t: 'written', line: done.citation });
   }
@@ -384,7 +384,7 @@ export class LineActs {
         }
       }
     }
-    // Step 15A.3b (F37, OWNER DECISION 2 A1): the base judges all of its own logs again at every act, so it reads
+    // Step 15A.3b (F37, USER DECISION 2 A1): the base judges all of its own logs again at every act, so it reads
     // the node logs behind every entry of its own collection and partner logs that it holds, not only those the act
     // names. Without
     // them an older line of its own hall is judged unproven and a line that names it falls with it.
@@ -407,7 +407,7 @@ export class LineActs {
     };
   }
 
-  // ---- the logs of another base, brought by a client (D170 (5), (6)) ----
+  // ---- the logs of another base, brought by a client ((6)) ----
   async #bring(conn, frame, refuse) {
     const room = this.#room;
     const asked = this.#checkedBring(frame, room.base.baseId);
@@ -459,14 +459,14 @@ export class LineActs {
       conn.pendingNodes = null;
       return refuse('bring-failed', BRING_FAILED);
     }
-    // the node logs that came as frames join the ones the cores gave (D186 (1)), once each
+    // the node logs that came as frames join the ones the cores gave, once each
     if (conn.pendingNodes) {
       const have = new Set(taken.nodes.map((b) => b[0].body.node_id));
       for (const blocks of conn.pendingNodes) if (!have.has(blocks[0].body.node_id)) taken.nodes.push(blocks);
       conn.pendingNodes = null;
     }
     conn.brought = taken;
-    this.#hallUpdate(conn); // event 2 of D171 (12): logs of another base were brought in
+    this.#hallUpdate(conn); // event 2 of: logs of another base were brought in
     return conn.out.send({ t: 'brought' });
   }
 
@@ -546,10 +546,10 @@ export class LineActs {
     };
   }
 
-  // ---- seen.json: the longest length ever seen of each other base's three logs (D170 (5)) ----
+  // ---- seen.json: the longest length ever seen of each other base's three logs  ----
   // A missing file is the normal first start (nothing seen). A file that is there but damaged is never read as
   // empty (that would let a shorter, older log through again): it is rebuilt from the other bases' logs the base
-  // holds (D175 OD3 B).
+  // holds (OD3 B).
   #readSeen() {
     const file = path.join(this.#room.base.dir, 'seen.json');
     if (!existsSync(file)) return {};

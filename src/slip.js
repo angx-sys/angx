@@ -1,7 +1,7 @@
 import { canonicalize } from './log.js';
 import { sign, verify } from './crypto.js';
 
-// The slip (ENTRY-FORMAT section 14.3, D138 (2)): what a base gives a person at every check-in, "this node was
+// The slip (ENTRY-FORMAT section 14.3): what a base gives a person at every check-in, "this node was
 // connected to me". One block {body, sig}, signed by the base/identity key over "angx/slip/v1" + 0x00 +
 // canonical(body).
 // It is not a log entry. Anyone can check it with the Base ID alone.

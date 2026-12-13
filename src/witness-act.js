@@ -2,7 +2,7 @@ import { logsToLeave } from './checkin.js';
 import { stampFields } from './stamp.js';
 import { SENTENCES, receiptFields } from './witness-proof.js';
 
-// The witness act (step 14.2; D144, ENTRY-FORMAT section 15.2, D132 A4; step B, D195). One function does, in
+// The witness act (step 14.2;, ENTRY-FORMAT section 15.2 A4; step B). One function does, in
 // this order: every refusal that needs only this folder; the receipt from the base (for a "real" about a node) or
 // the stamp of the base (for a "not real", and for a word about a base); the entry; and leaving the witness's own
 // node log in the room of that base over the same connection. A refusal before the entry writes nothing. If the
@@ -12,7 +12,7 @@ import { SENTENCES, receiptFields } from './witness-proof.js';
 // `store` is a Store, `name` one of its nodes, `fields` the entry fields without any proof (observed_node_id,
 // word, message, optional signal), `connection` what checkIn resolved with: a "not real" and a word about a base
 // are made while the witness is connected to a base, and the base stamps them over the fingerprint of the entry
-// (D195 (1); a slip held from an earlier visit is no longer enough). Resolves with { name, seq, copy }, where
+// (; a slip held from an earlier visit is no longer enough). Resolves with { name, seq, copy }, where
 // `copy` is null, { ok: true, left, evidence } or { ok: false, message }.
 
 async function leaveOwnLog(store, name, connection) {
@@ -30,11 +30,11 @@ async function leaveOwnLog(store, name, connection) {
 
 // Step 14A.3: `receipt` is an optional receipt the caller already got from `connection.requestReceipt` on this same
 // connection (the CLI asks for it before the steward is asked to post); it only saves asking the base again. A "real"
-// is written at the meeting and a receipt has no date (D145), so a "real" still needs the open connection. The entry is
+// is written at the meeting and a receipt has no date, so a "real" still needs the open connection. The entry is
 // still checked in full by the writer (both signatures).
 // Step B: `stampTs` is the time the caller used in `store.witnessStampFingerprint` for the fingerprint it gave
 // `checkIn` as `stampFor`; the entry is written with that time, which the stamp covers.
-// Step 15A.3a (OWNER DECISION 12): `leaveCopy` false posts the entry and leaves no copy (copy: null).
+// Step 15A.3a (USER DECISION 12): `leaveCopy` false posts the entry and leaves no copy (copy: null).
 // The CLI sends false only for a "not real" whose steward answered no to the copy question; the
 // default is the old behaviour.
 export async function witnessAct({ store, name, connection, fields, receipt, leaveCopy = true, stampTs }) {

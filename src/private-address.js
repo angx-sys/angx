@@ -1,6 +1,6 @@
 import { networkInterfaces } from 'node:os';
 
-// Step 17.4.2 (D219 (2), D213 (6), ENTRY-FORMAT 14.4): the base's own Wi-Fi. The room listens on, and a check-in
+// Step 17.4.2 (ENTRY-FORMAT 14.4): the base's own Wi-Fi. The room listens on, and a check-in
 // connects to, only a private address: 10.0.0.0/8, 172.16.0.0/12 or 192.168.0.0/16 (RFC 1918), or exactly 127.0.0.1
 // (for tests). Never the any-address, never a public address, never a name. An address is four decimal numbers from 0
 // to 255 with no leading zero, written exactly so: no space, no sign, nothing around it.
@@ -34,7 +34,7 @@ export function parseAddress(text) {
 }
 
 // The private IPv4 addresses of this device for the room to pick from: those of its network interfaces, the wireless
-// ones first (a hotspot is one), each group in numeric order, then 127.0.0.1. `interfaces` is os.networkInterfaces()
+// ones first (a hotspot is one), each group in numeric order, then 127.0.0.1. `interfaces` is os.networkInterfaces
 // by default.
 export function privateAddresses(interfaces = networkInterfaces()) {
   const wireless = new Set();

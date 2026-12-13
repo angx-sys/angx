@@ -26,15 +26,15 @@ import { AttachmentError, ATTACHMENT_MAX } from './attachment-write.js';
 import { blake2b256 } from './crypto.js';
 import { ownCore, ownDriveStore } from './own-core.js';
 
-const LOOK_AHEAD = 20; // empty names in a row that end a series (D84)
+const LOOK_AHEAD = 20; // empty names in a row that end a series
 
-// The owner's sentences for witness entries and for a resolved_via (D128 (3), P5; the CLI adds "Error: ").
+// The user's sentences for witness entries and for a resolved_via (P5; the CLI adds "Error: ").
 const WITNESS_SELF = 'A node cannot witness itself. Choose another node.';
 const WITNESS_RETIRED = 'This node is retired and cannot post a witness signal. Use another of your nodes.';
-// The approved sentences of a pointer (D144 14 to 19, and 29 approved by the owner on 2026-11-08). 14 and 15 are shown
+// The approved sentences of a pointer (14 to 19, and 29 approved by the user on 2026-11-08). 14 and 15 are shown
 // before posting; no code prints them yet (they go with the CLI step).
 export const POINTER_SENTENCES = Object.freeze({
-  // L3 (D224): one line; the take-back sentence moved into the notice (N4)
+  // L3: one line; the take-back sentence moved into the notice (N4)
   public: 'A pointer is public and can never be removed.',
   notWitness: 'A pointer is not a witness. It only makes the design easier to find.',
   noCopy: 'This folder holds no copy of that design. Copy it first. Nothing was written.',
@@ -43,7 +43,7 @@ export const POINTER_SENTENCES = Object.freeze({
   retired: 'This node is retired and cannot post a pointer. Use another of your nodes.',
   nothingToTakeBack: 'You have no pointer to this design to take back. Nothing was written.',
 });
-// D171 W13 to W17 (step 15.6), approved by the owner: the refusals of the `home` writer.
+// W13 to W17 (step 15.6), approved by the user: the refusals of the `home` writer.
 const HOME_EXISTS = 'This node already has a home hall. Nothing was written.';
 const HOME_RETIRED = 'This node is retired and cannot name a home hall. Use another of your nodes.';
 const HOME_NOT_ADDED = "That base's hall does not hold this node. Nothing was written.";
@@ -53,7 +53,7 @@ const SIGNAL_NOT_HELD = 'This folder holds no copy of that signal. Copy the node
 const SIGNAL_BELOW_ONE = 'The signal number must be 1 or more, for example 3.';
 const INCOMPLETE_MESSAGE = 'this folder has a seed but no identity entry; setup did not finish';
 
-// One data folder is a steward's or a base's, never both (D140 lines 36 and 37, E1). A base folder has a file named
+// One data folder is a steward's or a base's, never both. A base folder has a file named
 // `kind` (written by src/base.js); a steward folder has a seed file and no such file.
 export const HOLDS_A_BASE = 'This folder already holds a base. Your own identity needs another folder.';
 export const HOLDS_A_STEWARD = "This folder already holds a steward's identity. A base needs its own folder.";
@@ -81,7 +81,7 @@ export class Store {
   #library = null;
   #holdLibrary = false;
   // key of a replicated log -> { stamp, ids }: the design ids its register entry cites, kept while the log's fork and
-  // length are the same (14A.5, D150 (10)). Only a result that passed is kept. Memory only, never written.
+  // length are the same (14A.5). Only a result that passed is kept. Memory only, never written.
   #citedCache = new Map();
 
   constructor(dir, seed, corestore) {
@@ -91,7 +91,7 @@ export class Store {
     this.queue = Promise.resolve(); // writes run one at a time
   }
 
-  // The one Library of this process for this folder (D114 (j)): a second Library on the same folder would fail on
+  // The one Library of this process for this folder: a second Library on the same folder would fail on
   // its lock. It is closed with the store.
   library() {
     if (this.#library === null) this.#library = openLibrary(this.dir, this.seed);
@@ -106,16 +106,16 @@ export class Store {
   }
 
   // Looks at a folder and a client type the way init will, and writes nothing (step 14A.2). Throws what init throws.
-  // `clientTypeOptional` (D160 (4), D184): the steward CLI writes no type; a type that is given is still checked.
+  // `clientTypeOptional`: the steward CLI writes no type; a type that is given is still checked.
   static checkInit(dir, clientType, { clientTypeOptional = false } = {}) {
     refuseBaseFolder(dir);
     // Check first: a refused client type must leave no folder contents and no seed file behind.
-    // L9 (D219, owner decision 6 A): a missing client type is no longer refused anywhere; one that is given is still
+    // L9 (user decision 6 A): a missing client type is no longer refused anywhere; one that is given is still
     // checked. `clientTypeOptional` stays accepted for older callers and changes nothing.
     void clientTypeOptional;
     const checked = clientType === undefined ? { ok: true } : checkClientType(clientType);
     if (!checked.ok) throw new SchemaError(checked);
-    // D69: a path that is an ordinary file is not a folder at all; say so in plain words (and not "already has an identity").
+    //: a path that is an ordinary file is not a folder at all; say so in plain words (and not "already has an identity").
     if (existsSync(dir) && !statSync(dir).isDirectory()) {
       const err = new Error('this path is a file, not a folder; pick or create an empty folder');
       err.code = 'ENOTAFOLDER';
@@ -131,7 +131,7 @@ export class Store {
         throw err;
       }
     }
-    // D44: only a missing or empty folder. A folder that holds a seed file is "already has an identity" (EEXIST).
+    //: only a missing or empty folder. A folder that holds a seed file is "already has an identity" (EEXIST).
     if (existsSync(dir) && statSync(dir).isDirectory() && readdirSync(dir).length > 0) {
       if (existsSync(path.join(dir, 'seed'))) {
         const err = new Error('this folder already has an identity');
@@ -151,7 +151,7 @@ export class Store {
   }
 
   // New data folder: make a seed (or take the one given, a 32-byte Buffer, as the CLI does after the retype), save it
-  // owner-only, open Corestore with it, write the identity entry.
+  // user-only, open Corestore with it, write the identity entry.
   static async init(dir, clientType, { seed: given, clientTypeOptional = false } = {}) {
     if (given !== undefined && !(Buffer.isBuffer(given) && given.length === 32)) {
       throw new Error('the seed must be a 32-byte Buffer');
@@ -173,7 +173,7 @@ export class Store {
     return { store, seed };
   }
 
-  // Restore: a new data folder for an existing seed, filled from export files (D16, D30).
+  // Restore: a new data folder for an existing seed, filled from export files.
   // Everything is checked before the folder is created: every file must verify, and no op/<n> or cm/<n>
   // below the highest restored n may be missing (it would be re-created with the same key: a fork).
   static async restore(dir, seed, files = []) {
@@ -265,8 +265,8 @@ export class Store {
     await core.close();
   }
 
-  // Probe op/0, op/1, ... (or cm/...): the names that hold entries, in order, stopping at the first empty core.
-  // Reads op/0, op/1, ... (or cm/...) and stops after LOOK_AHEAD empty names in a row (D84). Returns the names that
+  // Probe op/0, op/1,... (or cm/...): the names that hold entries, in order, stopping at the first empty core.
+  // Reads op/0, op/1,... (or cm/...) and stops after LOOK_AHEAD empty names in a row. Returns the names that
   // hold entries, including any after a gap; the empty names that sit before a later log (the gaps); and the number of
   // the highest name that holds entries (-1 if none). Looking at an empty name records an empty log for it in the
   // store, once (LIBRARIES.md 3a).
@@ -296,13 +296,13 @@ export class Store {
     return (await this.#scanSeries(prefix)).names;
   }
 
-  // The next name is one past the highest name in use (ENTRY-FORMAT.md section 9, D85). A gap is never reused: its name
+  // The next name is one past the highest name in use (ENTRY-FORMAT.md section 9). A gap is never reused: its name
   // belongs to a log that is missing, and writing there would sign with that log's key.
   async #nextName(prefix) {
     return `${prefix}/${(await this.#scanSeries(prefix)).highest + 1}`;
   }
 
-  // The empty names that sit before a later log in the same series, operational first (D84). [] when there is no gap.
+  // The empty names that sit before a later log in the same series, operational first. [] when there is no gap.
   async seriesGaps() {
     const gaps = [];
     for (const prefix of ['op', 'cm', 'ds']) gaps.push(...(await this.#scanSeries(prefix)).gaps);
@@ -321,8 +321,8 @@ export class Store {
     });
   }
 
-  // ---- designs (step 14.3; D144, ENTRY-FORMAT section 15.3): a design is its own log ds/<n>, one writer. Library
-  // functions only. A design is not a node: list(), status() and servedLogs() never show it.
+  // ---- designs (step 14.3;, ENTRY-FORMAT section 15.3): a design is its own log ds/<n>, one writer. Library
+  // functions only. A design is not a node: list, status and servedLogs never show it.
 
   // The fields a caller may give for a design entry; the rest of the entry (type, id, seq, prev, ts) is made here.
   static #designFields(fields) {
@@ -344,7 +344,7 @@ export class Store {
   // The core's own check of a design entry, with nothing written (as checkSignal does for a signal): `name` is null
   // for a new design, or a design of this folder for a new version. A caller about to put a file passes stand-in
   // values for the three file fields, so that every other field the core would refuse is refused before the file is
-  // put (D181).
+  // put.
   checkDesign(name, fields) {
     return this.#serial(async () => {
       const given = Store.#designFields(fields);
@@ -416,7 +416,7 @@ export class Store {
     return items;
   }
 
-  // ---- the designs of other people that this folder keeps (step 14.4; D144 C13, ENTRY-FORMAT 15.3)
+  // ---- the designs of other people that this folder keeps (step 14.4; C13, ENTRY-FORMAT 15.3)
   // A copy is kept for every design that a held node cites (a node of this folder, or a replicated log that passes
   // its check). The id goes into the list in sync.json only after every check passed. The list is never a list of
   // node logs: `readReceived` and `receivedCore` look at the replicated list only, and no node writer takes a
@@ -479,7 +479,7 @@ export class Store {
   // The checked entries of the design log of `id` held in the corestore, checked as a design log. `whole` (listing a
   // copy) wants every announced entry; a read of a kept copy takes the entries downloaded from the start, as the room's
   // copyOf does, because a version the designer appended later is announced but not brought in (14.6, finding 2).
-  // `upTo` (14A.5, D147 (9b)) names the exact number of entries to read: the recorded length of a kept copy, or the
+  // `upTo` (14A.5) names the exact number of entries to read: the recorded length of a kept copy, or the
   // length a refresh has just downloaded. Every entry up to it must be held; entries after it are never looked at.
   async #designBlocks(id, { whole, upTo = null, maxBytes = MAX_DESIGN_BYTES }) {
     const core = this.corestore.get({ key: Buffer.from(logKeyFromNodeId(id), 'hex'), writable: false });
@@ -554,7 +554,7 @@ export class Store {
     return read.ok ? read.blocks.length : null;
   }
 
-  // D147 (9b): a kept copy gets the longer log a peer announced. `length` is the number of entries sync has just
+  //: a kept copy gets the longer log a peer announced. `length` is the number of entries sync has just
   // downloaded (takeDesign). The copy is replaced, which means its recorded length goes up, only if the whole log up
   // to that length passes the design-log check; otherwise nothing changes and the old copy stays.
   refreshDesign(id, length, { maxBytes = MAX_DESIGN_BYTES } = {}) {
@@ -597,7 +597,7 @@ export class Store {
     return { log, blocks, valid };
   }
 
-  // Load a design log from disk and check it as a design log (D144). Never throws on bad data. Only a design name is
+  // Load a design log from disk and check it as a design log. Never throws on bad data. Only a design name is
   // accepted here, and `#loadNode` above never accepts one, so no node writer can reach a design log (step 14.3).
   async #loadDesign(name) {
     if (!isDesignLogName(name)) throw new Error(NOT_A_DESIGN_NAME);
@@ -616,20 +616,20 @@ export class Store {
   }
 
   // Load and verify the node log; throw if a signal cannot be added to it. Appends nothing.
-  // `retiredMessage` is the sentence for a node that is retired; a witness entry has its own (D128).
+  // `retiredMessage` is the sentence for a node that is retired; a witness entry has its own.
   async #loadForSignal(name, retiredMessage = `${name} is retired: refusing to append a signal after retirement`) {
     await this.#requireIdentity();
     const loaded = await this.#loadNode(name);
     if (loaded.blocks.length === 0) throw new Error(`${name} is not registered: register it first`);
     if (!loaded.valid) throw new Error(`${name} failed its check: refusing to append`);
-    // D10: refuse on write only. Verify and import still accept a log that already has a signal after retired.
+    //: refuse on write only. Verify and import still accept a log that already has a signal after retired.
     if (loaded.blocks.some((b) => b.body?.signal_type === 'retired')) {
       throw new Error(retiredMessage);
     }
     return loaded;
   }
 
-  // Throws unless this folder holds a copy of signal number `number` of the node `nodeIdHex` (D128 (4)): one of this
+  // Throws unless this folder holds a copy of signal number `number` of the node `nodeIdHex`: one of this
   // identity's own node logs, or a replicated log that passes readReceivedByNodeId. The register entry (0) is not a
   // signal, and an entry that is not of type signal does not count.
   async #requireHeldSignal(nodeIdHex, number) {
@@ -648,7 +648,7 @@ export class Store {
     return blake2b256(blocks[number].bytes.toString('hex'));
   }
 
-  // D165, D167: a new entry that cites a signal also carries the hash of the block it holds, `signal_hash` for a
+  //: a new entry that cites a signal also carries the hash of the block it holds, `signal_hash` for a
   // witness entry and `resolved_via_hash` for a signal. The writer computes it; a value the caller passes is
   // replaced, and one passed without the cited field is left for the format to refuse. Old entries are never touched.
   async #withHashes(fields) {
@@ -680,7 +680,7 @@ export class Store {
     });
   }
 
-  // ---- attachments (D122, ENTRY-FORMAT sections 9 and 12): one Hyperdrive per node, in the Corestore namespace
+  // ---- attachments (ENTRY-FORMAT sections 9 and 12): one Hyperdrive per node, in the Corestore namespace
   // dr/op/<n> or dr/cm/<n>. The drive is made only when a file is put. Whether one exists is looked at through its
   // index core, which Hyperdrive names 'db' (checked in source: makeBee in hyperdrive 13.3.4), because opening a
   // Hyperdrive that does not exist would make it.
@@ -751,7 +751,7 @@ export class Store {
     return this.#serial(() => this.#fileAt(this.#driveNamespace(name), version, `/${hash}`));
   }
 
-  // The writer rule (owner 2026-10-28): an attachment is written only with both extra fields, in the form of
+  // The writer rule (user 2026-10-28): an attachment is written only with both extra fields, in the form of
   // section 12, and only when the link is this node's own drive and the drive holds, at that version, a file with
   // that hash. A missing field on its own, and a signal that is not a learning signal, are left to the schema's
   // messages.
@@ -778,13 +778,13 @@ export class Store {
     }
   }
 
-  // The cores `angx sync` serves for attachments (D122 (n)): the index core and the blobs core of the drive of every
+  // The cores `angx sync` serves for attachments: the index core and the blobs core of the drive of every
   // served node that has a drive, never one for a node without. Returns { cores, close }; close ends the drives.
   async servedDrives() {
     const drives = [];
     const cores = [];
     try {
-      // The drives of this folder's own nodes and of its own designs (D178 (1)); a kept copy of another's design has
+      // The drives of this folder's own nodes and of its own designs; a kept copy of another's design has
       // no name here, so it has no drive that could be served.
       const namespaces = [
         ...(await this.servedLogs()).map(({ name }) => this.#driveNamespace(name)),
@@ -804,7 +804,7 @@ export class Store {
     return { cores, close: async () => { for (const drive of drives) await drive.close(); } };
   }
 
-  // ---- the file of a design version (D178; ENTRY-FORMAT section 15.3): the design's own drive, namespace dr/ds/<n>.
+  // ---- the file of a design version (; ENTRY-FORMAT section 15.3): the design's own drive, namespace dr/ds/<n>.
 
   #designDriveNamespace(name) {
     if (!isDesignLogName(name)) throw new Error(NOT_A_DESIGN_NAME);
@@ -841,7 +841,7 @@ export class Store {
     return this.#serial(() => this.#fileAt(this.#designDriveNamespace(name), version, `/${hash}`));
   }
 
-  // The writer rule for the three fields of a design entry (D178 (10), as #checkAttachment for a node): when all three
+  // The writer rule for the three fields of a design entry (as #checkAttachment for a node): when all three
   // are there and in their form, the drive must be this design's own and must hold, at that version, a file with that
   // hash. A missing field and a badly formed one are left to the schema's messages.
   async #checkDesignFile(name, fields) {
@@ -865,7 +865,7 @@ export class Store {
       if (fields.signal_type === 'learning') await this.#checkAttachment(name, fields);
       if (fields.resolved_via !== undefined) {
         // The schema check comes first, so a badly formed value keeps the schema's sentence; then the cited signal
-        // must be held (D73 (e) as changed by D119 (5), D128 (4)).
+        // must be held (as changed by).
         log.check({ ...fields, type: 'signal', ts: nowTs() });
         const [cited, number] = fields.resolved_via.split(':');
         await this.#requireHeldSignal(cited, Number(number));
@@ -890,9 +890,9 @@ export class Store {
     return log;
   }
 
-  // The checks of a witness entry that carries a proof (step 14.2; D144, ENTRY-FORMAT section 15.2): the retired and
-  // self refusals of Task 11; then, for "real" and "not-real", a node of this seed is never the observed node (D136
-  // S3, D144 C9) and the D130 (f) guard (another node of this seed already has a witness entry about it, whatever
+  // The checks of a witness entry that carries a proof (step 14.2;, ENTRY-FORMAT section 15.2): the retired and
+  // self refusals of Task 11; then, for "real" and "not-real", a node of this seed is never the observed node (
+  // S3 C9) and the guard (another node of this seed already has a witness entry about it, whatever
   // the word); for "taken-back", this node's latest word on that id must be "real" or "not-real". Then the proof:
   // "real" needs a receipt (or, about a base, a stamp) and "not-real" a stamp that check (a missing or bad proof gives
   // the approved sentence). With `proofLater` the proof is not required yet (the witness act asks the base for it after
@@ -902,7 +902,7 @@ export class Store {
     const observed = fields.observed_node_id;
     const word = fields.word;
     if (observed === this.nodeId(name)) throw new Error(WITNESS_SELF);
-    // D144: a design carries no signals; a design of this folder or a kept copy of another person's is refused
+    //: a design carries no signals; a design of this folder or a kept copy of another person's is refused
     // first, for every word (step 14.4).
     if ((await this.knownDesign(observed)) !== null) throw new Error(WITNESS_SENTENCES.design);
     const own = await this.#ownNodes();
@@ -942,7 +942,7 @@ export class Store {
     return loaded.log;
   }
 
-  // The checks of a pointer (step 14.5; D144 15.4, owner decisions of 2026-11-08). Halls are never checked (C7). A
+  // The checks of a pointer (step 14.5; 15.4, user decisions of 2026-11-08). Halls are never checked (C7). A
   // "taken-back" runs only the retired check and the latest-word check and reads nothing from the design, so a pointer
   // can always be withdrawn. A "worth-seeing" also needs a design this folder holds (own: refused; a kept copy that
   // still checks), whose newest entry says "yes". Returns the log ready to append to.
@@ -974,12 +974,12 @@ export class Store {
     });
   }
 
-  // The `home` entry of one of this folder's nodes (step 15.6; D171 (2), ENTRY-FORMAT 17.6): the hall the node names
+  // The `home` entry of one of this folder's nodes (step 15.6;, ENTRY-FORMAT 17.6): the hall the node names
   // once, fixed for ever. Written by itself, with no question, for the hall of a base where a copy of THIS node was
   // left in person (`copiesLeft`: the client's own record, base ids; a slip alone is not enough, and a base whose room
   // refused the copy is not in it). `halls` are the collection logs this folder holds:
   // [{ baseId, collectionId, blocks }]. Two or more such halls at once and no `choice`: nothing is written and the
-  // list comes back, so the client can ask. The sentences are W13 to W17 of D171, approved by the owner; nothing
+  // list comes back, so the client can ask. The sentences are W13 to W17 of, approved by the user; nothing
   // prints them yet except after "Error: ".
   home(name, { halls = [], copiesLeft = [], choice } = {}) {
     return this.#serial(async () => {
@@ -1037,7 +1037,7 @@ export class Store {
     });
   }
 
-  // A pointer entry in the log of one of this folder's nodes: { design_id, stance, message? } (D144 15.4). Refused with
+  // A pointer entry in the log of one of this folder's nodes: { design_id, stance, message? }. Refused with
   // the approved sentence, nothing written.
   pointer(name, fields) {
     return this.#serial(async () => {
@@ -1056,7 +1056,7 @@ export class Store {
   }
 
   // The fingerprint (src/stamp.js) of the witness entry `fields` would make now, and the time it will carry: what the
-  // writer sends the base to be stamped (D195 (1)). Writes nothing. Give the same `ts` to `witnessProven`; `ts`, if
+  // writer sends the base to be stamped. Writes nothing. Give the same `ts` to `witnessProven`; `ts`, if
   // given, is used instead of the time now (to check a stamp asked for earlier).
   witnessStampFingerprint(name, fields, { ts = nowTs() } = {}) {
     return this.#serial(async () => {
@@ -1066,7 +1066,7 @@ export class Store {
     });
   }
 
-  // A witness entry with its proof (D144, D195): the receipt group of a "real" about a node, the stamp group of a
+  // A witness entry with its proof: the receipt group of a "real" about a node, the stamp group of a
   // "not-real" or of a word about a base, or a "taken-back". Refused with the approved sentence, nothing written.
   // `ts` is the time the stamp was made for. The Task 11 `witness` below is not changed.
   witnessProven(name, fields, { ts = nowTs() } = {}) {
@@ -1086,7 +1086,7 @@ export class Store {
     });
   }
 
-  // A witness entry (D128, ENTRY-FORMAT section 13): written in the witness's own node log. Refused when the node is
+  // A witness entry (ENTRY-FORMAT section 13): written in the witness's own node log. Refused when the node is
   // retired, when it is the observed node, when the fields are not valid (an attachment is an unknown field), or when a
   // signal is given that no held copy has. Nothing is written on a refusal.
   witness(name, fields) {
@@ -1112,8 +1112,8 @@ export class Store {
 
   // Every witness word held about one node, from this identity's own node logs and from the replicated logs that pass
   // their checks. `replaced` is true for a word that is not the highest seq of its witness node for this observed node:
-  // seq, never ts (D119 (4)). A pure read; nothing is counted. Sorted by witness node id, then seq.
-  // `withProof` (step 17.2, D212) adds `proof` to each word: { kind: 'receipt' | 'stamp', baseId } when the entry
+  // seq, never ts. A pure read; nothing is counted. Sorted by witness node id, then seq.
+  // `withProof` (step 17.2) adds `proof` to each word: { kind: 'receipt' | 'stamp', baseId } when the entry
   // carries a receipt or a stamp group AND both signatures check right now (checkWitnessProofs), else null. Without
   // the option the words are exactly what they were.
   witnessWords(observedNodeId, { withProof = false } = {}) {
@@ -1133,7 +1133,7 @@ export class Store {
   }
 
   // The blocks of every log this folder holds that passes its checks: this identity's own node logs and the replicated
-  // logs (step 17.4b, D221). The patterns of a node are counted from these, and only from these. A pure read.
+  // logs (step 17.4b). The patterns of a node are counted from these, and only from these. A pure read.
   heldLogs() {
     return this.#serial(async () => {
       const logs = [];
@@ -1176,11 +1176,11 @@ export class Store {
           nodeId: deriveSigner(this.seed, name).pub,
           nodeType: reg.node_type ?? null,
           description: reg.description ?? null,
-          // A readable registration with no location (optional since D182) gives '' (nothing to show); null stays
+          // A readable registration with no location (optional since) gives '' (nothing to show); null stays
           // "could not be read".
           location: reg.location ?? (typeof reg.description === 'string' ? '' : null),
           entries: blocks.length,
-          // Only entries that read as signals count (a tampered log may hold garbage); D58, D59.
+          // Only entries that read as signals count (a tampered log may hold garbage);.
           signalCount: blocks.filter((b) => b.body?.type === 'signal').length,
           retired: blocks.some((b) => b.body?.type === 'signal' && b.body.signal_type === 'retired'),
           valid,
@@ -1197,7 +1197,7 @@ export class Store {
     let identityValid = false;
     try { identityValid = blocks.length === 1 && log.verify('identity'); } catch { identityValid = false; }
     const identity = deriveSigner(this.seed, 'identity').pub;
-    // D40: a seed with an empty identity log means setup did not finish.
+    //: a seed with an empty identity log means setup did not finish.
     if (blocks.length === 0) {
       return { state: 'incomplete', message: INCOMPLETE_MESSAGE, identity, clientType: null, identityValid: false, nodeCount: 0 };
     }
@@ -1211,7 +1211,7 @@ export class Store {
     };
   }
 
-  // The Hypercore keys of the owner's own logs: the identity log and every node log that holds entries.
+  // The Hypercore keys of the user's own logs: the identity log and every node log that holds entries.
   async #ownKeys() {
     const names = ['identity', ...(await this.#namesWithEntries('op')), ...(await this.#namesWithEntries('cm'))];
     const keys = new Set();
@@ -1228,7 +1228,7 @@ export class Store {
     return hex;
   }
 
-  // The logs `angx sync` serves (D83): every node log of this identity, open or consent-required, even a retired
+  // The logs `angx sync` serves: every node log of this identity, open or consent-required, even a retired
   // or damaged one; never the identity log and never a replicated log. Operational first, then commons.
   async servedLogs() {
     const served = [];
@@ -1238,13 +1238,13 @@ export class Store {
     return served;
   }
 
-  // The keys of the logs this folder replicates, in the order they were added (D77, D80).
+  // The keys of the logs this folder replicates, in the order they were added.
   async replicated() {
     return readReplicated(this.dir);
   }
 
-  // Adds a log key to the list to replicate. It starts no network. A bad key or one of the owner's own logs is refused
-  // (D75 (c), D87 (e)); a key already in the list stays once, with no error.
+  // Adds a log key to the list to replicate. It starts no network. A bad key or one of the user's own logs is refused
+  //; a key already in the list stays once, with no error.
   addReplicated(key) {
     return this.#serial(async () => {
       if (!isLogKey(key)) throw new Error(REPLICATE_BAD_KEY);
@@ -1262,7 +1262,7 @@ export class Store {
     });
   }
 
-  // A replicated log as a read-only core (D75, D78). Only a key in the replicated list is opened. writable: false makes
+  // A replicated log as a read-only core. Only a key in the replicated list is opened. writable: false makes
   // the session refuse every append, even one that passes a signature or writable: true.
   async receivedCore(key) {
     if (!isLogKey(key) || !readReplicated(this.dir).includes(key)) {
@@ -1273,11 +1273,11 @@ export class Store {
     return core;
   }
 
-  // Checks a replicated core before anything is shown (D78 (c), D83): every entry must be held, the manifest must have
+  // Checks a replicated core before anything is shown: every entry must be held, the manifest must have
   // exactly one signer, and that signer's key must be the node_id of every entry. Returns { ok: true } or
-  // { ok: false, reason } with an internal reason, not a sentence. It checks who signed the core; Log.verify() checks
+  // { ok: false, reason } with an internal reason, not a sentence. It checks who signed the core; Log.verify checks
   // the entries.
-  // The limits (14A.5, D150 (10)) are looked at first, from the length and byte length the core knows, before any entry
+  // The limits (14A.5) are looked at first, from the length and byte length the core knows, before any entry
   // is read. `limits` is for tests; every other caller gets 10000 entries and 64 MiB.
   async checkReceived(key, { maxEntries = MAX_NODE_ENTRIES, maxBytes = MAX_NODE_BYTES } = {}) {
     const core = await this.receivedCore(key);
@@ -1302,7 +1302,7 @@ export class Store {
     }
   }
 
-  // The only way to read the entries of a replicated log (D78 (c), D83): checkReceived first, then the entries are
+  // The only way to read the entries of a replicated log: checkReceived first, then the entries are
   // verified for the signer's node_id. Returns { ok: true, nodeId, blocks } or { ok: false, reason } with no entries.
   async readReceived(key) {
     const checked = await this.checkReceived(key);
@@ -1314,7 +1314,7 @@ export class Store {
         blocks.push(blockFromBytes(Buffer.from(await core.get(i, { wait: false }))));
       }
       const nodeId = Buffer.from(core.manifest.signers[0].publicKey).toString('hex');
-      // A replicated log is a node log: the identity log is not shared in Task 8 (D83 (c)).
+      // A replicated log is a node log: the identity log is not shared in Task 8.
       if (!verifyEntries(nodeId, blocks, 'node')) return { ok: false, reason: 'failed-verification' };
       return { ok: true, nodeId, blocks };
     } finally {
@@ -1322,7 +1322,7 @@ export class Store {
     }
   }
 
-  // A reader that holds only a node id (D108 (a), D111): the log key is worked out from it, and the log is read through
+  // A reader that holds only a node id: the log key is worked out from it, and the log is read through
   // readReceived, so the same checks apply. The key must already be in the replicated list. A log fetched from the
   // calculated key is returned only if the signer, and the entries through verifyEntries, are tied to this node id.
   async readReceivedByNodeId(nodeIdHex) {
@@ -1331,7 +1331,7 @@ export class Store {
     return result;
   }
 
-  // ---- the library (D114 (h)): library.json says which nodes are in it and whether it is on; the library is rebuilt
+  // ---- the library: library.json says which nodes are in it and whether it is on; the library is rebuilt
   // from library.json every time that changes, whether the switch is on or off. The answer is never written into a
   // node log.
 
@@ -1354,14 +1354,14 @@ export class Store {
 
   // Makes the library match library.json exactly: a line for each id in it that is a node of this identity, signed
   // with that node's own secret (the first 32 bytes of its derived secret). An id that is no node here is skipped. The
-  // library is the one of this process (see library()); serving it is src/sync.js.
+  // library is the one of this process (see library); serving it is src/sync.js.
   async #syncLibrary() {
     const inLibrary = new Set(readLibrarySettings(this.dir).nodes);
     const entries = [];
     for (const { name, nodeId } of await this.#ownNodes()) {
       if (inLibrary.has(nodeId)) entries.push({ nodeId, seedHex: deriveSigner(this.seed, name).sec.slice(0, 64) });
     }
-    // the second kind of line (D217): nodes of others the steward replicates and put in the library; never an own node
+    // the second kind of line: nodes of others the steward replicates and put in the library; never an own node
     const own = new Set(entries.map((e) => e.nodeId));
     // 17.5d.2b (A17): only a node whose log is still on the replicated list. A stop between the two writes of
     // removeReplicated leaves a stale id in library.json; it never becomes a line.
@@ -1380,14 +1380,14 @@ export class Store {
     this.#holdLibrary = hold === true;
   }
 
-  // Makes the library match library.json again, in order with every other change (D114 (h): when angx sync starts, and
+  // Makes the library match library.json again, in order with every other change (: when angx sync starts, and
   // when library.json was edited by hand while it runs).
   rebuildLibrary() {
     return this.#serial(() => this.#syncLibrary());
   }
 
   // What the library screens show: the switch, the nodes in the library, and the replicated list, which comes from
-  // sync.json and not from library.json (D114 (f)). A damaged library.json reads as off with no nodes.
+  // sync.json and not from library.json. A damaged library.json reads as off with no nodes.
   async libraryView() {
     const settings = readLibrarySettings(this.dir);
     const inLibrary = new Set(settings.nodes);
@@ -1403,7 +1403,7 @@ export class Store {
       }));
     const replicated = [];
     for (const key of readReplicated(this.dir)) replicated.push({ key, description: await this.#copyDescription(key) });
-    // The library key is part of the answer only while the library is on (D114 (c)); it can always be worked out from
+    // The library key is part of the answer only while the library is on; it can always be worked out from
     // the seed, but it is given out only then.
     const view = { problem: settings.problem, on: settings.on, nodes, replicated };
     if (settings.on) view.key = deriveLibrary(this.seed).key;
@@ -1448,7 +1448,7 @@ export class Store {
     });
   }
 
-  // Puts a node of someone else in the library, or takes it out (step 17.3b.3, D217; D209 (6); ENTRY-FORMAT section
+  // Puts a node of someone else in the library, or takes it out (step 17.3b.3;; ENTRY-FORMAT section
   // 11.1). Only a node this folder replicates AND holds, whose log checks, can go in. The line says
   // "replicates" and carries
   // no claim. Taking it out when it was never in leaves no trace.
@@ -1473,7 +1473,7 @@ export class Store {
     });
   }
 
-  // Takes a log key off the list to replicate (step 17.3b.3, D217, "stop replicating"). The copy already
+  // Takes a log key off the list to replicate (step 17.3b.3, "stop replicating"). The copy already
   // held stays on disk (as a copy taken by `sync` does); it is no longer listed or kept up to date. If
   // the node was in the library, its line
   // comes out too: the library never says "replicates" for a node the steward no longer replicates.

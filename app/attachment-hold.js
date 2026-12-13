@@ -5,7 +5,7 @@ import {
   S2, S3_ASK, S4, TEXT_FILE, S12, S13, FILE_UNREADABLE, HIDDEN_REFUSED, isTextFile,
 } from '../src/attach-sentences.js';
 
-// The attach part of Post Signal (step 17.1g, D43, D209). The steward chooses a file in the native picker, which
+// The attach part of Post Signal (step 17.1g). The steward chooses a file in the native picker, which
 // opens in the main process: the page never sends a path and never receives one. What the main process works out
 // here is the file's bytes (kept in memory, one file at a time) and a small answer for the page: the file's name
 // and the approved sentences.
@@ -17,7 +17,7 @@ export const STAND_IN_ATTACHMENT = {
 };
 
 // The name the page shows: the last part of the path only, a control character shown as a space, any 64-character key
-// shown as [hidden] (D48, as the folder line does).
+// shown as [hidden] (as the folder line does).
 function shownName(filePath) {
   return path.basename(filePath).replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').replace(/[0-9a-f]{64}/gi, '[hidden]');
 }

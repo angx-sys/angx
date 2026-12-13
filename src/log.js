@@ -43,7 +43,7 @@ export function canonicalize(obj) {
   throw new Error('Canonical JSON: unsupported type');
 }
 
-// Free-text fields are stored trimmed and NFC-normalized (D13, ENTRY-FORMAT section 2).
+// Free-text fields are stored trimmed and NFC-normalized (ENTRY-FORMAT section 2).
 const TEXT_FIELDS = ['name', 'description', 'location', 'contact', 'built_from', 'message', 'attachment', 'source',
   'reason'];
 
@@ -52,7 +52,7 @@ function storedText(value) {
 }
 
 // The block for stored or imported bytes. Text that is not an entry (not JSON, or JSON that is not an object,
-// such as null) gives no body and no sig, and the check then fails the log; reading never throws (D38: every
+// such as null) gives no body and no sig, and the check then fails the log; reading never throws (: every
 // other case fails closed).
 export function blockFromBytes(bytes) {
   let parsed = null;
@@ -93,7 +93,7 @@ export class Log {
     if (seq > 0 && (this.blocks[0].body.type === 'identity' || this.blocks[0].body.type === 'base')) {
       throw new Error('Identity log holds exactly one entry');
     }
-    // D165 (ENTRY-FORMAT 17.7, 18.1): nothing is added after a `retired` entry of a base's collection log, and a
+    //: nothing is added after a `retired` entry of a base's collection log, and a
     // second `retired` entry is refused too (W29, approved sentence).
     const retired = this.blocks.some((b) => b.body.type === 'collection' && b.body.action === 'retired');
     if (rawBody?.type === 'collection' && retired) {
@@ -114,10 +114,10 @@ export class Log {
 
     const v = validateBody(body, { registering: true });
     if (!v.ok) throw new SchemaError(v);
-    // D144: the receipt or the slip inside a witness entry must check, or the entry is never signed.
+    //: the receipt or the slip inside a witness entry must check, or the entry is never signed.
     const proof = checkWitnessProofs(body);
     if (!proof.ok) throw new SchemaError(proof);
-    // D165, D167: the peers' signatures, the receipt and the slip inside a partner or collection entry must check too
+    //: the peers' signatures, the receipt and the slip inside a partner or collection entry must check too
     const line = checkLineProofs(body);
     if (!line.ok) throw new SchemaError(line);
     return body;
@@ -144,7 +144,7 @@ export class Log {
     return Log.verifyBlocks(this.blocks, kind);
   }
 
-  // The checks themselves. They need no secret key, so verify() and verifyEntries() share them.
+  // The checks themselves. They need no secret key, so verify and verifyEntries share them.
   // `kind` is the kind of log being checked (ENTRY-FORMAT section 5): 'identity' (exactly one entry, of type
   // identity) or 'node' (the first entry is of type register; the seq and type rules already make every later
   // entry a signal). With no kind the entries are checked on their own, as before; any other kind fails.
@@ -156,9 +156,9 @@ export class Log {
       } else if (kind === 'base') {
         if (blocks.length !== 1 || first !== 'base') return false;
       } else if (kind === 'design') {
-        if (first !== 'design') return false; // D144: a design log starts with its design entry
+        if (first !== 'design') return false; //: a design log starts with its design entry
       } else if (kind === 'collection' || kind === 'partners') {
-        // D165: a base's collection log and partner log have no fixed first entry; each holds one type, checked below
+        //: a base's collection log and partner log have no fixed first entry; each holds one type, checked below
       } else if (kind !== 'node' || first !== 'register') {
         return false;
       }
@@ -173,7 +173,7 @@ export class Log {
       const body = b.body;
       const sigHex = b.sig;
 
-      // A block with no readable body fails the log; it is never an error (D38).
+      // A block with no readable body fails the log; it is never an error.
       if (body === null || typeof body !== 'object' || Array.isArray(body)) return false;
       if (firstNodeId === null) { firstNodeId = body.node_id; firstType = body.type; }
       if (body.node_id !== firstNodeId) return false;
@@ -183,11 +183,11 @@ export class Log {
       if (!validateBody(body).ok) return false;
       if (!checkWitnessProofs(body).ok) return false;
       if (!checkLineProofs(body).ok) return false;
-      // D144: a design log holds only a design and its versions; a node log never holds either.
+      //: a design log holds only a design and its versions; a node log never holds either.
       const isDesignType = body.type === 'design' || body.type === 'design-version';
       if (kind === 'design' && !isDesignType) return false;
       if (kind === 'node' && isDesignType) return false;
-      // D165: a base's logs hold only their own type, and a node log never holds either
+      //: a base's logs hold only their own type, and a node log never holds either
       if (kind === 'collection' && body.type !== 'collection') return false;
       if (kind === 'partners' && body.type !== 'partner') return false;
       if (kind === 'node' && (body.type === 'collection' || body.type === 'partner')) return false;
@@ -218,7 +218,7 @@ export class Log {
   }
 }
 
-// Verify-only check of stored entries for a node_id, with no secret key (step 8.11, D83). False unless the list is
+// Verify-only check of stored entries for a node_id, with no secret key (step 8.11). False unless the list is
 // not empty, every entry belongs to nodeIdHex, and every check of Log.verify(kind) passes. Never throws.
 export function verifyEntries(nodeIdHex, blocks, kind) {
   try {

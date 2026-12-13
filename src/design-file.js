@@ -5,12 +5,12 @@ import { fetchAttachment } from './attachment-fetch.js';
 import { ATTACHMENT_MAX } from './attachment-write.js';
 import { attachmentHash } from './attachment-hash.js';
 
-// Fetching the file of a design version (D178 (4), (9); ENTRY-FORMAT section 15.3). Only when the caller asks for
+// Fetching the file of a design version ((9); ENTRY-FORMAT section 15.3). Only when the caller asks for
 // it, only for a design this folder keeps, and only for the file that a signed entry of that design names: the
 // drive, its version and the file's hash. The bytes come from fetchAttachment (src/attachment-fetch.js): a store
 // of its own for this run, removed at the end, the drive's two topics joined only for this run, the size read
 // before any download, and the bytes given back only when their BLAKE2b-256 hash equals the signed one. Nothing is
-// kept to serve (D178 (1)). The file is saved into the folder the caller names, under its hash, and never over a
+// kept to serve. The file is saved into the folder the caller names, under its hash, and never over a
 // file that is there.
 //
 // chooseDesignFile(blocks, version) picks the entry and reads its link, with no network. `blocks` are the checked
@@ -71,7 +71,7 @@ function isThere(target) {
 }
 
 const DEFAULT_TIMEOUT_MS = 30000;
-// The largest delay a Node timer holds; a longer one becomes 1 ms (D180 open (b)).
+// The largest delay a Node timer holds; a longer one becomes 1 ms (open (b)).
 const LARGEST_TIMER_MS = 2_147_483_647;
 
 // A time limit that is not a finite number above zero, or is above the largest a Node timer can hold, is the default
@@ -80,7 +80,7 @@ export function downloadTimeout(ms) {
   return typeof ms === 'number' && Number.isFinite(ms) && ms > 0 && ms <= LARGEST_TIMER_MS ? ms : DEFAULT_TIMEOUT_MS;
 }
 
-// The errors of a link that mean "this file system has no hard links" (FAT, exFAT, many USB sticks; D180 open (a)).
+// The errors of a link that mean "this file system has no hard links" (FAT, exFAT, many USB sticks; open (a)).
 // Any other error of a link is not about that and is thrown.
 const NO_HARD_LINKS = new Set(['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'EXDEV', 'EMLINK', 'ENOSYS']);
 
@@ -142,15 +142,41 @@ export async function fetchDesignFile(store, designId, {
   // Written under a temporary name in the same folder, then linked to its hash name: a run that stops halfway leaves
   // no file under the signed name, and a file that appeared meanwhile is never overwritten (a link, unlike a rename,
   // refuses an existing name).
-  const temporary = path.join(saveTo, `.${chosen.hash}.${randomBytes(8).toString('hex')}.part`);
+  const put = putBytes(fetched.bytes, saveTo, chosen.hash, target, linkFile);
+  if (put !== 'ok') return { status: put };
+  return { status: 'ok', version: chosen.version, hash: chosen.hash, path: target };
+}
+
+// The write shared by the two savers: the bytes go under a temporary name in the folder, then are linked to the hash
+// name. Returns 'ok', 'exists' or 'exists-different'. The temporary file is always removed again.
+function putBytes(bytes, saveTo, hash, target, linkFile) {
+  const temporary = path.join(saveTo, `.${hash}.${randomBytes(8).toString('hex')}.part`);
   try {
-    writeFileSync(temporary, fetched.bytes, { flag: 'wx', mode: 0o600 });
-    if (!putUnderName(temporary, target, chosen.hash, linkFile)) return { status: 'exists-different' };
+    writeFileSync(temporary, bytes, { flag: 'wx', mode: 0o600 });
+    if (!putUnderName(temporary, target, hash, linkFile)) return 'exists-different';
   } catch (e) {
-    if (e?.code === 'EEXIST') return { status: sameFileThere(target, chosen.hash) ? 'exists' : 'exists-different' };
+    if (e?.code === 'EEXIST') return sameFileThere(target, hash) ? 'exists' : 'exists-different';
     throw e;
   } finally {
     rmSync(temporary, { force: true });
   }
-  return { status: 'ok', version: chosen.version, hash: chosen.hash, path: target };
+  return 'ok';
+}
+
+// Step C2: saves a file the steward's OWN drive holds (a design file or a signal's attachment), given as bytes
+// and the hash its signed entry names. No network and no drive here: the caller read the bytes from the own store.
+// The bytes must have that hash. Same rules as above for the target: under the hash name, never over a name that is
+// there. Returns { status: 'ok', hash, path }, or { status } with 'bad-folder', 'mismatch' (the bytes are not the file
+// the entry names), 'exists' or 'exists-different'.
+export function saveOwnFile(bytes, hash, { saveTo, linkFile = linkSync } = {}) {
+  if (!isFolder(saveTo)) return { status: 'bad-folder' };
+  if (!(bytes instanceof Uint8Array) || bytes.length > ATTACHMENT_MAX || typeof hash !== 'string'
+    || !HEX64.test(hash) || attachmentHash(bytes) !== hash) {
+    return { status: 'mismatch' };
+  }
+  const target = path.join(saveTo, hash);
+  if (isThere(target)) return { status: sameFileThere(target, hash) ? 'exists' : 'exists-different' };
+  const put = putBytes(bytes, saveTo, hash, target, linkFile);
+  if (put !== 'ok') return { status: put };
+  return { status: 'ok', hash, path: target };
 }

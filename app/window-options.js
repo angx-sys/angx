@@ -11,7 +11,7 @@ export const webPreferences = {
   nodeIntegration: false, // page code gets no Node powers
   sandbox: true, // the window runs in the operating system's restricted box
   webSecurity: true, // the browser's same-origin rule stays on
-  spellcheck: false, // no spell checker, so no dictionary is ever fetched (D101)
+  spellcheck: false, // no spell checker, so no dictionary is ever fetched
   preload: path.join(appDir, 'preload.cjs'),
 };
 
@@ -37,7 +37,7 @@ export function permissionCheckHandler() {
 }
 
 // The same guards as a function each, for a window the app does not make itself (the capture tool of the master
-// sheet, step 17.5c.2c, D231): they set exactly the handlers above and nothing else.
+// sheet, step 17.5c.2c): they set exactly the handlers above and nothing else.
 export function guardWindow(win) {
   win.webContents.on('will-navigate', onWillNavigate);
   win.webContents.on('will-redirect', onWillNavigate);

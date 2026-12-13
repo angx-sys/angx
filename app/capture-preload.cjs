@@ -1,5 +1,5 @@
-// The stand-in bridge of the master sheet's capture window (step 17.5c.2b, D229; owner decision 1 A, the security
-// list). A .cjs file because a sandboxed preload cannot be an ES module. It has the same function names as
+// The stand-in bridge of the master sheet's capture window (step 17.5c.2b; user decision 1 A, the security
+// list). A.cjs file because a sandboxed preload cannot be an ES module. It has the same function names as
 // preload.cjs, but it
 // never talks to the main process, the disk or the network: every function only replays the answers it was given in the
 // window's own arguments (`--angx-scene=<JSON>`, set by tools/master-sheet.js). It holds no sentence and no data of its
@@ -13,7 +13,7 @@ const NAMES = [
   'showNode', 'checkSignalField', 'listSuccessorChoices', 'postSignal', 'chooseAttachment', 'dropAttachment',
   'exportBackup', 'importBackup', 'answerPick', 'libraryView', 'setLibraryOn', 'setLibraryNode', 'startSession',
   'sessionState', 'answerSession', 'endSession', 'placesView', 'copyNodeId', 'room', 'replicated', 'privacy', 'sync',
-  'designs', 'bases', 'search', 'lineFile', 'base',
+  'designs', 'bases', 'search', 'lineFile', 'base', 'identityRestore',
 ];
 
 function sceneAnswers(argv) {

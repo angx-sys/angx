@@ -6,7 +6,7 @@ import { deriveLibrary } from './derivation.js';
 import { ownCore } from './own-core.js';
 import { readLibrarySettings, writeLibrarySettings } from './library-settings.js';
 
-// The library (D108 (c) to (e), D110 (d), (i), D112, ENTRY-FORMAT section 11): a Hyperbee in its own Hypercore,
+// The library (to (e), (i), ENTRY-FORMAT section 11): a Hyperbee in its own Hypercore,
 // one line for each node on it: the node id as key and the node's signed claim as value, both strict lowercase
 // hex. It is rebuildable data and is not signed as a whole. Nothing read from a library is trusted until its
 // claim checks, and a library never feeds a log result: it is only a list of node ids.
@@ -14,14 +14,14 @@ import { readLibrarySettings, writeLibrarySettings } from './library-settings.js
 // Where it lives, and why. Corestore answers for any core on its disk when a peer asks for it by its discovery key,
 // announced or not (corestore 7.15.0, index.js 487-504 and 521-524). So the library is kept in a Corestore of its own
 // (library-corestore in the data folder), which nothing replicates as a whole, and the library core is attached to a
-// connection only by serve(), only while library.json says the switch is on. Switching off closes that Corestore, which
+// connection only by serve, only while library.json says the switch is on. Switching off closes that Corestore, which
 // ends the serving on connections that are open. While the switch is off the core is opened only for the moment a
 // local call needs it and is closed again, and it is never attached to a connection.
 
 export const MAX_LINES = 10000; // the most lines a reader looks at; more is refused, not cut (step 9.7, decision 8)
 // The most bytes a reader downloads from one library: 16 MiB. An honest library of 10,000 lines measured 3,392,843
 // bytes (339 for each line, 2026-10-26), so this is about five times that. A few lines with huge blocks stay under
-// the line cap, so the size is checked as well (D112 (c)).
+// the line cap, so the size is checked as well.
 export const MAX_BYTES = 16 * 1024 * 1024;
 
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -54,7 +54,7 @@ export function verifyClaim(libraryKeyHex, nodeIdHex, claimHex) {
   return verify(nodeIdHex, claimMessageHex(libraryKeyHex, nodeIdHex), claimHex);
 }
 
-// The value of a line of the second kind, a node the steward replicates (ENTRY-FORMAT section 11.1, D217).
+// The value of a line of the second kind, a node the steward replicates (ENTRY-FORMAT section 11.1).
 export const REPLICATES_VALUE = 'replicates';
 
 // One Hyperbee pair read as a library line, or null. A line of the first kind has a claim that checks; a line of the
@@ -98,7 +98,7 @@ function within(promise, ms) {
   return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
 }
 
-// The owner's library, in a data folder. `seed` is the 32-byte seed buffer; it stays in this process.
+// The user's library, in a data folder. `seed` is the 32-byte seed buffer; it stays in this process.
 export async function openLibrary(dir, seed) {
   const library = new Library(dir, seed);
   return library;
@@ -162,7 +162,7 @@ class Library {
     }
   }
 
-  // Makes the library match the entries { nodeId, seedHex } exactly (D113): a line for each entry, and no other line.
+  // Makes the library match the entries { nodeId, seedHex } exactly: a line for each entry, and no other line.
   // Missing lines are added. If any line has to go (a node taken off, or a line that is not one of ours), the
   // library's Hypercore is truncated to 0 and every wanted line is written again, in key order. Claims are
   // deterministic, so the lines written again are the same bytes. Because the result depends only on the entries,
@@ -174,7 +174,7 @@ class Library {
       const wanted = new Map();
       for (const { nodeId, seedHex, replicates } of entries) {
         if (replicates === true) {
-          // the second kind (D217): no secret, no claim; only a node id
+          // the second kind: no secret, no claim; only a node id
           if (typeof nodeId !== 'string' || !HEX64.test(nodeId) || wanted.has(nodeId)) throw new Error(NOT_THEIRS);
           wanted.set(nodeId, REPLICATES_VALUE);
           continue;
@@ -230,7 +230,7 @@ class Library {
     return this.#serial(async () => {
       const current = readLibrarySettings(this.#dir);
       writeLibrarySettings(this.#dir, { on: on === true, nodes: current.nodes });
-      // On opens the core now, so that serve() has nothing slow left to do when a peer connects.
+      // On opens the core now, so that serve has nothing slow left to do when a peer connects.
       if (on === true) await this.#open();
       else await this.#shut();
     });
@@ -266,7 +266,7 @@ export async function openForeignLibrary(corestore, keyHex) {
           doneFinding();
         }
         await within(core.update({ wait: true }), timeoutMs);
-        // A peer that holds this core and has no block of it is a library that is served and has no line (D115 (i));
+        // A peer that holds this core and has no block of it is a library that is served and has no line;
         // no such peer means nobody served it (checked by probe, 2026-10-26).
         if (core.length === 0) return none(core.peers.length > 0 ? 'empty' : 'not-available');
         if (core.length > maxLines + 1) return none('too-large');

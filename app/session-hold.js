@@ -1,4 +1,4 @@
-// A command of the command line run in the main process for the window (step 17.2, D212). The client does not have a
+// A command of the command line run in the main process for the window (step 17.2). The client does not have a
 // second copy of the check-in, witness and slips flows: it runs the command line's own flow, `run`, with an io of its
 // own, so the sentences and the order of the steps are the command line's. What the command prints becomes lines; what
 // it asks becomes one question of a fixed kind that the window can answer with a fixed set of answers. The window never
@@ -20,8 +20,8 @@ const REASON_PREFIX = 'Reason (';
 export function promptView(prompt) {
   if (prompt === '') return { kind: 'enter', text: '' };
   if (prompt === 'Type the number: ') return { kind: 'number', text: '' };
-  // step 17.3b.5 (D218): the lists of the line commands. A list of lines takes view and choose; a list of "not real"
-  // takes view, choose, more and no (17.7, D239). A reason is never a question of the window: it is typed on the form
+  // step 17.3b.5: the lists of the line commands. A list of lines takes view and choose; a list of "not real"
+  // takes view, choose, more and no. A reason is never a question of the window: it is typed on the form
   // first (REASON_PREFIX).
   if (prompt === LINE_LIST_PROMPT) return { kind: 'seepick', text: '' };
   if (prompt === EVIDENCE_LIST_PROMPT) return { kind: 'seepickmore', text: '' };
@@ -58,7 +58,7 @@ function takes(question, text) {
 // are the texts for its "Code: " prompt, used in order; `settleMs` is how long `settle` waits for a question or an
 // end.
 // `onEnd` is told once, when the command has ended in any way (done, cancelled, refused or failed), so the client can
-// start sync again (step 17.4e, D226).
+// start sync again (step 17.4e).
 export function createSession({ run, args, answers = [], reason, settleMs = 5000, onEnd = () => {} }) {
   const lines = [];
   let partial = '';
@@ -100,7 +100,7 @@ export function createSession({ run, args, answers = [], reason, settleMs = 5000
     return [...byNumber.values()].sort((a, b) => a.n - b.n);
   };
 
-  // step 17.3b.2 (D217): the check-in command offers the room's browser here while the check-in lasts and takes it back
+  // step 17.3b.2: the check-in command offers the room's browser here while the check-in lasts and takes it back
   // when it ends. Only a window has this; nothing of it is kept after.
   let browser = null;
   const io = {

@@ -2,8 +2,8 @@ import { mkdirSync, writeFileSync, renameSync, readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 
-// Which data folders have had the privacy notice read (step 17.4d, D224). One small file in the client's own settings
-// folder (never in a data folder, which must stay empty before the first identity): { "accepted": [folder, ...] }. A
+// Which data folders have had the privacy notice read (step 17.4d). One small file in the client's own settings
+// folder (never in a data folder, which must stay empty before the first identity): { "accepted": [folder,...] }. A
 // file that is missing or cannot be read means "not read yet", so the notice shows again and nothing is lost but a
 // click. It holds folder paths only, never a key.
 const NAME = 'privacy.json';

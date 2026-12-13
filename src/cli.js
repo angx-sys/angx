@@ -8,7 +8,7 @@ import { Room } from './room.js';
 import { checkIn, logsToLeave } from './checkin.js';
 import { RoomError } from './room-wire.js';
 import { witnessAct } from './witness-act.js';
-import { afterCopy, afterWitnessCopy, onCheckIn } from './steward-checkin.js';
+import { afterCopy, afterWitnessCopy, onCheckIn, refreshHeldHall } from './steward-checkin.js';
 import { createRoomBrowser } from './room-browse.js';
 import { lineCommand, handOverJoined } from './line-commands.js';
 import {
@@ -48,7 +48,7 @@ import {
   QUERY_HELP, QUERY_NOTHING, parseQuery, queryNodes, queryReplicated, queryRowLines, walkLines, answerLines, plain,
 } from './query.js';
 
-// The owner's sentences for a log missing from a series (D84 (b), D86). `name` is the missing log, for example op/2.
+// The user's sentences for a log missing from a series. `name` is the missing log, for example op/2.
 const gapWarning = (name) => `Warning: ${name} is missing, but later logs hold entries. Logs after the gap are still shown.\n`;
 const backupGapWarning = (name) => `BACKUP HAS A GAP: ${name} is missing. This backup cannot be fully restored as it is.\n`;
 
@@ -85,7 +85,7 @@ function takeOption(args, name) {
   return { value: args[i + 1], rest: [...args.slice(0, i), ...args.slice(i + 2)] };
 }
 
-// The steward `init` retype (D150 (13), A35, W1, W2; D140 lines 1 and 4; the line under the header is D141 (9a)).
+// The steward `init` retype (A35, W1, W2; lines 1 and 4; the line under the header is).
 const STEWARD_CHECK_HEADER = 'CHECK YOUR SEED';
 const STEWARD_RETYPE_PROMPT = 'Type the whole seed from the paper, or type show to see it again.';
 const STEWARD_RETYPE_WRONG = 'That is not the same as your seed. Check the paper and type it again.';
@@ -100,7 +100,7 @@ async function init(dir, args, io) {
     io.err(`Error: ${e.message}\n`);
     return 1;
   }
-  // D160 (5), D184: no first-run question; an identity made without --client-type carries no type.
+  //: no first-run question; an identity made without --client-type carries no type.
   if (clientType === null) clientType = undefined;
   // The folder and the client type are checked before any seed is shown (14A.2).
   try {
@@ -108,7 +108,7 @@ async function init(dir, args, io) {
   } catch (e) {
     return initRefused(e, dir, io);
   }
-  // The seed is made here, shown once and typed back before anything is written (D141 OPEN, D150 (13)).
+  // The seed is made here, shown once and typed back before anything is written (OPEN).
   const seed = Base.newSeed();
   const seedHex = seed.toString('hex');
   const identity = Store.identityFor(seed);
@@ -196,13 +196,13 @@ async function status(dir, args, io) {
       }
     }
     const st = await store.status();
-    // D40: a seed with no identity entry. The core's message is shown as it is; there is no log check to report.
+    //: a seed with no identity entry. The core's message is shown as it is; there is no log check to report.
     if (st.state === 'incomplete') {
       io.out(`Identity: ${st.identity}\nStatus: incomplete: ${st.message}\n`);
       if (showSeed) io.out(`Seed: ${store.seed.toString('hex')}\n`);
       return 1;
     }
-    // W6 (D160): the line only for an identity that has a type; a damaged identity still says unknown.
+    // W6: the line only for an identity that has a type; a damaged identity still says unknown.
     const typeLine = st.clientType !== null ? `Client type: ${st.clientType}\n`
       : (st.identityValid ? '' : 'Client type: unknown\n');
     io.out(`Identity: ${st.identity}\n`
@@ -232,10 +232,10 @@ function parseOptions(args, names) {
 
 const REGISTER_PROMPTS = {
   log: () => 'Log (operational or commons): ',
-  // W3 of D181: the list is the schema's own, so the prompt and the client's dropdown cannot differ.
+  // W3 of: the list is the schema's own, so the prompt and the client's dropdown cannot differ.
   node_type: () => `Node type (${NODE_TYPES.operational.join(', ')}; commons also allows knowledge): `,
   description: () => 'Description (1 to 120 characters): ',
-  // N1 of D183 (owner 2026-11-16, exact).
+  // N1 of.
   location: () => 'Location (optional, press Enter to leave empty; region or locality, not an exact address; '
     + 'up to 64 characters): ',
   contact: () => 'Contact (optional, press Enter to leave empty; public, so give a contact made only for this, '
@@ -243,7 +243,7 @@ const REGISTER_PROMPTS = {
   curation: () => 'Curation (open or consent-required; it cannot be changed yet): ',
 };
 
-// The owner's sentences of step 9.9 (D114), exactly. The warning is printed once before the first question, and before
+// The user's sentences of step 9.9, exactly. The warning is printed once before the first question, and before
 // writing when every answer came from flags.
 const PUBLIC_WARNING = 'Location and contact are public and can never be removed.';
 const REGISTER_LIBRARY_QUESTION = 'Add this node to your library? Type yes or no: ';
@@ -251,10 +251,10 @@ const SAY_WHETHER = 'Say whether this node goes in the library: --library yes or
 const ADDED_OFF = 'This node is now in your library. It is listed only while the library is on.';
 const ADDED_ON = 'This node is now in your library.';
 const NOT_ADDED = 'This node was registered but not added to your library.';
-// D181 (W5, W8, W10, W11, W12; owner 2026-11-15, exact). W5 is also the hint under the node type field of the client.
+//. W5 is also the hint under the node type field of the client.
 const NODE_TYPE_RULE = 'A water pump is water, sanitation is health.';
 const REGISTER_SUMMARY_HEAD = 'You are about to register this node:';
-// F1 (D192): with `--post yes` no question comes after the summary, so it does not say "about to"
+// F1: with `--post yes` no question comes after the summary, so it does not say "about to"
 const REGISTER_SUMMARY_HEAD_POSTING = 'You are registering this node:';
 const REGISTER_QUESTION = 'Register this node? Type yes or no: ';
 const NOT_REGISTERED = 'Nothing was registered.';
@@ -292,12 +292,12 @@ async function register(dir, args, io) {
     io.err(`Error: ${e.message}\n`);
     return 1;
   }
-  // D114 (d): the flag must be exactly yes or no. Nothing is opened or written before it is.
+  //: the flag must be exactly yes or no. Nothing is opened or written before it is.
   if (opts['--library'] !== undefined && opts['--library'] !== 'yes' && opts['--library'] !== 'no') {
     io.err(`${SAY_WHETHER}\n`);
     return 1;
   }
-  // D181 (OD2 A): --post is exactly yes or no. Nothing is opened, asked or written before it is. No writes nothing.
+  //: --post is exactly yes or no. Nothing is opened, asked or written before it is. No writes nothing.
   if (opts['--post'] !== undefined && opts['--post'] !== 'yes' && opts['--post'] !== 'no') {
     io.err(`${SAY_WHETHER_POST}\n`);
     return 1;
@@ -310,7 +310,7 @@ async function register(dir, args, io) {
   try {
     store = await openStore(dir, io);
   } catch (e) {
-    // D114 (i): with --library yes the folder being held is refused with the library sentence.
+    //: with --library yes the folder being held is refused with the library sentence.
     if (opts['--library'] === 'yes' && isFolderHeld(e)) {
       io.err(`${LIBRARY_BUSY}\n`);
       return 1;
@@ -329,25 +329,25 @@ async function register(dir, args, io) {
     if (opts['--contact'] !== undefined) fields.contact = opts['--contact'];
     if (opts['--built-from'] !== undefined) fields.built_from = opts['--built-from'];
 
-    // D35: every answer is checked as soon as it is given. Flags first, before any question is asked.
+    //: every answer is checked as soon as it is given. Flags first, before any question is asked.
     for (const [key, value] of Object.entries(fields)) {
       if (value !== undefined && !acceptAnswer(key, value, fields, io)) return 1;
     }
-    // D114 (d): the warning is printed once, before the first question, and before writing when every answer came
+    //: the warning is printed once, before the first question, and before writing when every answer came
     // from flags.
     io.out(`${PUBLIC_WARNING}\n`);
-    // Ask only for the required fields that were not given (D22), checking each answer right after it is typed. The
-    // location (D182) and contact are optional: an empty answer leaves them out.
+    // Ask only for the required fields that were not given, checking each answer right after it is typed. The
+    // location and contact are optional: an empty answer leaves them out.
     for (const key of Object.keys(REGISTER_PROMPTS)) {
       if (fields[key] === undefined) {
-        if (key === 'node_type') io.out(`${NODE_TYPE_RULE}\n`); // W5 of D181, once, before the question
+        if (key === 'node_type') io.out(`${NODE_TYPE_RULE}\n`); // W5 of, once, before the question
         const answer = (await io.ask(REGISTER_PROMPTS[key](fields))).trim();
         if ((key === 'contact' || key === 'location') && answer === '') continue;
         fields[key] = answer;
       }
       if (!acceptAnswer(key, fields[key], fields, io)) return 1;
     }
-    // D181 (W8 to W12): what will be public is shown, as it will be written, and nothing is written before a yes. Only
+    //: what will be public is shown, as it will be written, and nothing is written before a yes. Only
     // `--post yes` skips the question. The library question comes after it.
     const head = opts['--post'] === 'yes' ? REGISTER_SUMMARY_HEAD_POSTING : REGISTER_SUMMARY_HEAD;
     io.out(`${head}\nLog: ${fields.log}\nType: ${fields.node_type}\n`
@@ -364,7 +364,7 @@ async function register(dir, args, io) {
         return 1;
       }
     }
-    // D114 (d): the library question has no default and comes last, before anything is written.
+    //: the library question has no default and comes last, before anything is written.
     let inLibrary = opts['--library'] === 'yes';
     if (opts['--library'] === undefined) inLibrary = await askYesNo(io, REGISTER_LIBRARY_QUESTION);
     if (inLibrary === null) {
@@ -432,7 +432,7 @@ async function nodes(dir, args, io) {
       return 0;
     }
     for (const n of items) io.out(`${formatNodeRow(n, switches.has('--full'))}\n`);
-    // D84: a gap in a series is reported, and the logs after it are listed above, never hidden.
+    //: a gap in a series is reported, and the logs after it are listed above, never hidden.
     for (const missing of await store.seriesGaps()) io.err(gapWarning(missing));
     return items.every((n) => n.valid) ? 0 : 1;
   } finally {
@@ -445,7 +445,7 @@ const SIGNAL_PROMPTS = {
   message: 'Message (1 to 120 characters): ',
 };
 
-// Attaching a file (D122, D124). The sentences are the owner's, exactly (go message of 2026-10-28).
+// Attaching a file. The sentences are the user's, exactly (go message of 2026-10-28).
 const ATTACH_REFUSAL = 'Error: could not post signal: --attachment is not used any more. '
   + 'To attach a file, use --file <path>.';
 // S1 to S4, TEXT_FILE, S11 to S13, FILE_UNREADABLE, NOT_ATTACHED, STORED_NO_SIGNAL, HIDDEN_REFUSED and isTextFile now
@@ -471,15 +471,15 @@ export function attachmentRefusal(code) {
 }
 
 // Reads, checks and puts one file for a learning signal. Returns the three signed fields, or null after saying why not.
-// A design's file goes through the same reading, scan and questions (D181, OD5 A); only three sentences and the writer
-// differ. W13 and W20 are the owner's, exactly; W19 is FILE_UNREADABLE (D124 k) without the "could not post signal"
+// A design's file goes through the same reading, scan and questions (OD5 A); only three sentences and the writer
+// differ. W13 and W20 are the user's, exactly; W19 is FILE_UNREADABLE (k) without the "could not post signal"
 // lead.
 const DESIGN_NOT_ATTACHED = 'Nothing was attached and no design was written.';
 const SIGNAL_FILE_KIND = {
   publicLine: S1, notAttached: NOT_ATTACHED, put: attachFile, refusal: attachmentRefusal,
 };
 const DESIGN_FILE_KIND = {
-  publicLine: S1, // L2 (D224): the same line for a signal and a design
+  publicLine: S1, // L2: the same line for a signal and a design
   notAttached: DESIGN_NOT_ATTACHED,
   put: attachDesignFile,
   refusal: (code) => (code === 'file' ? FILE_UNREADABLE : attachmentRefusal(code)),
@@ -526,37 +526,37 @@ async function attachFromFile(store, node, filePath, io, kind = SIGNAL_FILE_KIND
   }
 }
 
-// ---- the witness command (Task 11, D128): one word, "real" or "not real", about another node ----
+// ---- the witness command (Task 11): one word, "real" or "not real", about another node ----
 // `witness <own node> <observed node id> --real|--not-real --message "..." [--signal <number>]`.
-// Sentences: D128 (3) and ~/angx/review/11.3.md (W-a to W-h, P1 to P9). Every refusal comes before the question and
+// Sentences: and ~/angx/review/11.3.md (W-a to W-h, P1 to P9). Every refusal comes before the question and
 // writes nothing.
 const WITNESS_USAGE = 'witness needs your node and an observed node id, '
   + 'for example: witness op/1 <node id> --real --address 127.0.0.1:4000 --message "Filter running."';
 const WITNESS_CHOOSE_ONE = 'Choose exactly one of --real and --not-real.';
 const WITNESS_NEEDS_MESSAGE = 'A witness signal needs a message, '
   + 'for example: --message "Filter running, flow rate seen."';
-// R1, N1, R2, N2, W7 and W8 (D242): what each word means. The sentence is src/answer-lines.js `meaningOf`: for a
+// R1, N1, R2, N2, W7 and W8: what each word means. The sentence is src/answer-lines.js `meaningOf`: for a
 // node it depends on the log of the observed node, for a base (the observed id being the Base ID of the base
-// checked in at) it is W7 or W8. With no known log of the node there is no sentence (D242 (5)).
+// checked in at) it is W7 or W8. With no known log of the node there is no sentence.
 export const WITNESS_QUESTION = 'Post this witness signal? Type yes or no: ';
-// W12 (D190, OWNER DECISION 12 option C): a "real" is posted together with the copy, because the base
+// W12 (USER DECISION 12 option C): a "real" is posted together with the copy, because the base
 // needs the witness's log to count it. A "not real" asks the check-in copy question on its own after
 // the yes (COPY_QUESTION).
 export const WITNESS_REAL_QUESTION ='Post this witness signal and leave a copy of your node\'s log here? '
   + 'The base needs the copy to count your "real". Type yes or no: ';
 const WITNESS_DECLINED = 'No witness signal was posted.';
-// Step 14A.3 (D150 (6), (7); D144 lines 6 to 11, 25 to 27). A proof is needed: a receipt for a "real", a slip for a
+// Step 14A.3 ((7); lines 6 to 11, 25 to 27). A proof is needed: a receipt for a "real", a slip for a
 // "not real"; `--take-back` is local.
 const WITNESS_GIVE_ONE = 'Give --address or --base, not both.';
 const WITNESS_TAKE_BACK_ALONE = '--take-back stands alone. Only --message can go with it.';
 const WITNESS_GETTING_RECEIPT = 'Getting the receipt from the base.';
-// W3 and W4 (D157) replace D144 lines 6 and 7.
+// W3 and W4 replace lines 6 and 7.
 const WITNESS_REAL_PUBLIC = 'This signal shows publicly, and forever, that your node met the node you are witnessing, '
   + 'and at which base.';
-// D7b (D195, owner 2026-11-21): replaces D7 for a "not real", and D6 for a "real" about a base
+//: replaces for a "not real", for a "real" about a base
 const WITNESS_NOT_REAL_PUBLIC = 'This signal shows publicly, and forever, that your node was at the base that '
   + 'stamped it.';
-// W12b (D195, owner 2026-11-21): the one question for a word about a base; a yes posts it and leaves the copy
+// W12b (user 2026-11-21): the one question for a word about a base; a yes posts it and leaves the copy
 const WITNESS_BASE_QUESTION = "Post this witness signal and leave a copy of your node's log here? Type yes or no: ";
 const TAKE_BACK_SENTENCES = {
   real: {
@@ -651,14 +651,14 @@ async function witness(dir, args, io) {
   if (store === null) return 1;
   let conn = null;
   try {
-    // Every refusal that needs only this folder comes first; then the proof refusal (D144 lines 5 and 4).
+    // Every refusal that needs only this folder comes first; then the proof refusal.
     try {
       await store.checkWitnessProven(node, fields, { proofLater: true });
     } catch (e) {
       io.err(`Error: ${e.message}\n`);
       return 1;
     }
-    // D195 (1): a "not real", and a word about a base, are stamped by a base while the witness is connected to
+    //: a "not real", and a word about a base, are stamped by a base while the witness is connected to
     // it. A slip held from an earlier visit is no longer enough, but it still tells which ids are bases (S16,
     // S17a, S17b). The slips file is looked at before any socket is opened: a bad file stops the command.
     let slipBases;
@@ -707,8 +707,22 @@ async function witness(dir, args, io) {
         return asked.fingerprint;
       };
     }
-    conn = await checkInAt(store, dir, node, address, io, { stampFor });
+    const typed = {};
+    conn = await checkInAt(store, dir, node, address, io, { stampFor, typed });
     if (conn === null) return 1;
+    if (noHall) {
+      // C4 (F33): a node that entered the hall after this device last visited is not in the logs it holds. The
+      // witness's own check-in keeps the hall's logs now, as `checkin` does; the stamp covers the entry, and a base
+      // stamps once for a connection, so the check-in is made once more with the logs just kept.
+      await refreshHeldHall({ store, dir, conn, io });
+      if (hallEntryOf(dir, conn.slip.body.base_id, observed) !== null) {
+        await conn.close();
+        conn = null;
+        noHall = false;
+        conn = await checkInAt(store, dir, node, address, io, { stampFor, typed });
+        if (conn === null) return 1;
+      }
+    }
     if (noHall) { // this device holds no hall of this base that holds the node: nothing is asked and nothing is written
       io.err(`Error: ${WITNESS_SENTENCES.noStamp}\n`);
       return 1;
@@ -721,7 +735,7 @@ async function witness(dir, args, io) {
     }
     const aboutBase = observed === here;
     if (opts.real && !aboutBase) {
-      // The receipt is asked BEFORE the question (owner, 2026-11-09): line 6 is only true with a receipt in hand.
+      // The receipt is asked BEFORE the question (user, 2026-11-09): line 6 is only true with a receipt in hand.
       io.out(`${WITNESS_GETTING_RECEIPT}\n`);
       try {
         receipt = await conn.requestReceipt(observed);
@@ -731,16 +745,16 @@ async function witness(dir, args, io) {
         return 1;
       }
     }
-    // D242: the log of the observed node, from the register this device holds of it (null when none is held)
+    //: the log of the observed node, from the register this device holds of it (null when none is held)
     const observedLog = aboutBase ? null : (await loadHeld(dir, store)).nodeLog(observed);
     const means = meaningOf(aboutBase ? 'base' : 'node', opts.real ? 'real' : 'not-real', observedLog);
     const publicLine = opts.real && !aboutBase ? WITNESS_REAL_PUBLIC : WITNESS_NOT_REAL_PUBLIC;
-    const shown = [...(means === null ? [] : [means]), publicLine]; // D224: the general "is public" line is gone
+    const shown = [...(means === null ? [] : [means]), publicLine]; //: the general "is public" line is gone
     // a "real" also leaves the witness's own log in the room, so its copy lines come first; for a "not real" the copy
     // is its own question, and its lines come right before that question (step 16.7, finding 14)
     if (opts.real) shown.push(...COPY_LINES);
     io.out(`${shown.join('\n')}\n`);
-    // W12b: the one question of a "real" about a base (owner decision A, 2026-11-21); a "real" about a node keeps W12
+    // W12b: the one question of a "real" about a base (user decision A, 2026-11-21); a "real" about a node keeps W12
     let question = WITNESS_QUESTION;
     if (opts.real) question = aboutBase ? WITNESS_BASE_QUESTION : WITNESS_REAL_QUESTION;
     if ((await askYesNo(io, question)) !== true) {
@@ -785,7 +799,7 @@ async function witness(dir, args, io) {
 }
 
 // `witness <own node> <observed node id> --take-back [--message "..."]`: local, no base is asked. The question names
-// the word that is taken back (D144 lines 8 and 25); nothing is written before a yes.
+// the word that is taken back; nothing is written before a yes.
 async function witnessTakeBack(dir, node, observed, opts, io) {
   const fields = { observed_node_id: observed, word: 'taken-back' };
   if (opts.message !== undefined) fields.message = opts.message;
@@ -824,7 +838,7 @@ async function witnessTakeBack(dir, node, observed, opts, io) {
   }
 }
 
-// L1 (D224, owner 2026-11-30; built in 17.4f): the client's own sentence, printed once the signal is written.
+// L1 (user 2026-11-30; built in 17.4f): the client's own sentence, printed once the signal is written.
 const SIGNAL_PUBLIC = 'A signal is public and can never be removed.';
 
 async function signal(dir, args, io) {
@@ -855,7 +869,7 @@ async function signal(dir, args, io) {
       return 1;
     }
     const fields = { signal_type: opts['--type'], message: opts['--message'] };
-    // Ask only for the required fields that were not given (D22).
+    // Ask only for the required fields that were not given.
     for (const key of Object.keys(SIGNAL_PROMPTS)) {
       if (fields[key] === undefined) fields[key] = (await io.ask(SIGNAL_PROMPTS[key])).trim();
     }
@@ -898,18 +912,18 @@ async function signal(dir, args, io) {
   }
 }
 
-// The witness words on screen are "real" and "not real"; the stored "not-real" is never printed (D128 (1)).
+// The witness words on screen are "real" and "not real"; the stored "not-real" is never printed.
 const witnessWord = (word) => (word === 'not-real' ? 'not real' : word);
 const short8 = (id) => id.slice(0, 8);
 const WITNESS_REPLACED = 'replaced by a later word from the same witness';
 // B2.3 (17.6)
 const WITNESS_NOT_REAL_WARNING = 'Warning: a witness said this work is not as described. Read what they wrote.';
-// B2.3c (D242): under the witness signals of a commons node
+// B2.3c: under the witness signals of a commons node
 const WITNESS_NOT_REAL_WARNING_COMMONS = 'Warning: a witness said this provision is not given as described. '
   + 'Read what they wrote.';
 
-// The witness words held about the node being shown (D128 (5)). Nothing is printed when there are none. Nothing is
-// counted, scored or ranked (D38, Safety 6). `log` is the log of that node.
+// The witness words held about the node being shown. Nothing is printed when there are none. Nothing is
+// counted, scored or ranked (Safety 6). `log` is the log of that node.
 function printWitnessWords(io, words, full, log) {
   if (words.length === 0) return;
   io.out('\nWitness signals\n');
@@ -917,7 +931,7 @@ function printWitnessWords(io, words, full, log) {
     const text = w.signal === undefined ? w.message : `signal ${w.signal.split(':')[1]} · ${w.message}`;
     const who = full ? w.witnessNodeId : short8(w.witnessNodeId);
     const replaced = w.replaced ? `  ← ${WITNESS_REPLACED}` : '';
-    // 17.5d.2a (D234): the message was written by another steward; it is shown through `plain`
+    // 17.5d.2a: the message was written by another steward; it is shown through `plain`
     io.out(`${witnessWord(w.word).padEnd(8)}  from ${who}  ${w.ts}  ${plain(text)}${replaced}\n`);
   }
   if (words.some((w) => !w.replaced && w.word === 'not-real')) {
@@ -974,20 +988,20 @@ function describeEntry(body, full, notHeld = false, baseName = () => null) {
   return { label: body.signal_type ?? '?', text: parts.join(' · ') };
 }
 
-// ---- step 16.3: what the walk finds in the copies held (D196, owner decisions 1 A to 3 A) ----
+// ---- step 16.3: what the walk finds in the copies held (user decisions 1 A to 3 A) ----
 // `show base`, `show node` and `query` read the copies this folder holds, never the network. The sentences are
 // src/answer-lines.js; whether anything is "reached" is the answer of src/resolver.js and nothing else.
 const SHOW_BASE_NEEDS = 'show base needs the name or Base ID of a base you hold a copy of.';
 const SHOW_NODE_NEEDS = 'show node needs the id of a node you hold a copy of.';
 const SHOW_BASE_MANY = 'Two or more bases you hold copies of have that name. Use the Base ID.';
 
-// The names the answer lines use, and the nodes of which two versions were seen (step 16.4, D199).
+// The names the answer lines use, and the nodes of which two versions were seen (step 16.4).
 const namesOf = (view) => ({
   nameOfNode: view.nodeName, nameOfBase: (b) => plain(view.baseName(b)), forkedNodes: view.forks,
   replicatedIds: view.replicatedIds,
 });
 
-// Row 2 of the decision message of 2026-11-29 (17.3b.1, D216; the owner's own wording): under `show node` of a node the
+// Row 2 of the decision message of 2026-11-29 (17.3b.1; the user's own wording): under `show node` of a node the
 // steward replicates.
 const REPLICATED_NODE = 'You replicate this node. Your copy carries no weight and does not make it reached.';
 
@@ -1020,7 +1034,7 @@ async function showBase(dir, args, io) {
     const now = Date.now();
     const reader = createReader();
     const answer = answerBase(view.held, 'self', found.id, { reader });
-    // step 17.3b.4 (D218): the lines are src/base-view.js, which the client's base view prints too
+    // step 17.3b.4: the lines are src/base-view.js, which the client's base view prints too
     const lines = baseViewLines({ view, id: found.id, answer, now });
     io.out(`${lines.join('\n')}\n`);
     return 0;
@@ -1051,7 +1065,7 @@ async function showNode(dir, args, io) {
       out.push(plain(`${i}  ${b.body?.ts ?? '?'}  ${label.padEnd(11)}  ${text}`));
     });
     const shown = answerLines(answer, namesOf(view), blocks[0].body?.log ?? null);
-    if (view.forks.has(id)) shown.push(FORK_NODE); // step 16.4 (D199), Q14
+    if (view.forks.has(id)) shown.push(FORK_NODE); // step 16.4, Q14
     if (view.replicatedIds.has(id)) shown.push(REPLICATED_NODE); // step 17.3b.1, row 2
     out.push('', ...shown);
     io.out(`${out.join('\n')}\n`);
@@ -1073,12 +1087,12 @@ async function queryCommand(dir, args, io) {
     const reader = createReader();
     const now = Date.now();
     const names = namesOf(view);
-    // the replicated nodes come after the reached ones (owner decision 1 A, 17.3b.1)
+    // the replicated nodes come after the reached ones (user decision 1 A, 17.3b.1)
     const rows = [
       ...queryNodes(view.held, 'self', parsed.filters, { reader }),
       ...queryReplicated(view.held, 'self', view.replicated, parsed.filters, { reader }),
     ];
-    // step 17.5b (D198 decision 1): the client may give the bases that answered in its latest refresh pass
+    // step 17.5b (decision 1): the client may give the bases that answered in its latest refresh pass
     // (`io.answering`); the command line gives none, so it says only how long since each base was heard from (Q13)
     const answering = Array.isArray(io.answering) ? io.answering : null;
     const walk = walkFrom(view.held, 'self', { answering: answering ?? [], heard: view.heard, now, reader });
@@ -1124,7 +1138,7 @@ async function show(dir, args, io) {
       io.err(`Error: could not show: ${e.message}\n`);
       return 1;
     }
-    // A read that throws is not caught here: run() reports the data folder as damaged.
+    // A read that throws is not caught here: run reports the data folder as damaged.
     const { blocks, valid } = await store.readNode(node);
     if (blocks.length === 0) {
       io.err(`Error: could not show: ${node} holds no entries\n`);
@@ -1134,11 +1148,11 @@ async function show(dir, args, io) {
       + `Node id: ${full ? nodeId : nodeId.slice(0, 8)}\n`
       + `Log: ${node === 'identity' ? 'identity' : (blocks[0].body?.log ?? 'unknown')}\n`
       + `Log check: ${valid ? 'PASS' : 'FAILED'}\n\n`);
-    // A reader flags every signal after a retired one; the log still verifies (D10, ENTRY-FORMAT section 7).
+    // A reader flags every signal after a retired one; the log still verifies (ENTRY-FORMAT section 7).
     const retiredAt = blocks.findIndex((b) => b.body?.signal_type === 'retired');
     for (let i = 0; i < blocks.length; i++) {
       const b = blocks[i];
-      // A resolved_via whose copy this folder does not hold is marked (D128 (4)).
+      // A resolved_via whose copy this folder does not hold is marked.
       let notHeld = false;
       if (typeof b.body?.resolved_via === 'string') {
         const [cited, number] = b.body.resolved_via.split(':');
@@ -1205,7 +1219,7 @@ const RESTORE_NOTE_HELD = 'The logs you keep from other places are restored too.
 const EXPORT_NOTE_DESIGNS = 'Restore needs the identity file, every node file and every design file '
   + 'from the same backup.';
 
-// Back up every log into a folder. There is no single-log export: partial backups invite forks (D31).
+// Back up every log into a folder. There is no single-log export: partial backups invite forks.
 async function exportBackup(dir, args, io) {
   const [destination, ...rest] = args;
   if (destination === undefined || destination.startsWith('--')) {
@@ -1230,10 +1244,10 @@ async function exportBackup(dir, args, io) {
     }
     for (const w of result.written) io.out(`Exported ${w.name} to ${w.file}\n`);
     if (result.written.length > 0) {
-      // D150 (9), A27: the line names designs only when the backup holds a design file.
+      //, A27: the line names designs only when the backup holds a design file.
       io.out(result.written.some((w) => w.name.startsWith('ds/')) ? `${EXPORT_NOTE_DESIGNS}\n`
         : 'Restore needs the identity file and every node file from the same backup.\n');
-      io.out(`${S11}\n`); // D122 (f): a backup holds the logs only, not the attached files
+      io.out(`${S11}\n`); //: a backup holds the logs only, not the attached files
       // step 17.3b.1, row 4: the logs kept from other places go into the backup too; said only when some were written
       try {
         const kept = copyHeld(dir, destination);
@@ -1244,7 +1258,7 @@ async function exportBackup(dir, args, io) {
       const reason = f.reason.replace(/^could not be read: (.*)$/s, 'could not be read ($1)');
       io.err(`INCOMPLETE BACKUP: ${f.name} ${reason} and was not exported\n`);
     }
-    // D86: a gap in a series means the backup cannot be fully restored; the logs that exist were still written.
+    //: a gap in a series means the backup cannot be fully restored; the logs that exist were still written.
     const gaps = await store.seriesGaps();
     for (const missing of gaps) io.err(backupGapWarning(missing));
     return result.failed.length === 0 && gaps.length === 0 ? 0 : 1;
@@ -1286,9 +1300,9 @@ async function importFile(dir, args, io) {
 }
 
 const SEED_QUESTION = 'Seed (64 hexadecimal characters; typing is hidden on a terminal): ';
-// SEED_REFUSAL (owner 2026-11-29, D219 (3)) and looksLikeSeed are in src/base-setup.js, shared with the client
+// SEED_REFUSAL (user 2026-11-29) and looksLikeSeed are in src/base-setup.js, shared with the client
 
-// Rebuild a new data folder from a seed (typed at a hidden prompt) and a backup folder made by export (D16).
+// Rebuild a new data folder from a seed (typed at a hidden prompt) and a backup folder made by export.
 async function restore(dir, args, io) {
   if (args.some((a) => a === '--seed' || a.startsWith('--seed=') || looksLikeSeed(a))) {
     io.err('Error: the seed is never taken from the command line (it would stay in your shell history). Run restore without it and type the seed when asked.\n');
@@ -1305,7 +1319,7 @@ async function restore(dir, args, io) {
     io.err(`Error: ${e.message}\n`);
     return 1;
   }
-  // Check the backup folder before asking for the seed. Only files ending in .angx are used.
+  // Check the backup folder before asking for the seed. Only files ending in.angx are used.
   if (!existsSync(backup)) {
     io.err(`Error: backup folder ${backup} not found.\n`);
     return 1;
@@ -1335,7 +1349,7 @@ async function restore(dir, args, io) {
   try {
     const st = await store.status();
     const items = await store.list();
-    // W7 (D160): no bracket for an identity with no type; a damaged identity still says unknown.
+    // W7: no bracket for an identity with no type; a damaged identity still says unknown.
     const unknownType = st.identityValid ? '' : ' (client type unknown)';
     const typed = st.clientType !== null ? ` (client type ${st.clientType})` : unknownType;
     io.out(`Restored identity ${st.identity.slice(0, 8)}${typed} with ${plural(items.length, 'node', 'nodes')}.\n`);
@@ -1422,15 +1436,15 @@ async function demo(dir, args, io) {
   return code;
 }
 
-// ---- sync (step 8.13, D88): the one command that stays running ----
-// It holds the data folder open until Ctrl+C or SIGTERM (D74). It writes no entry. Nothing starts until every argument has
+// ---- sync (step 8.13): the one command that stays running ----
+// It holds the data folder open until Ctrl+C or SIGTERM. It writes no entry. Nothing starts until every argument has
 // been checked, so a refusal leaves the replicated list as it was.
-// A36 (D150, approved 2026-11-09) and N5 (D154, approved 2026-11-09): a replicated log over the limit.
+// A36 (approved 2026-11-09) and N5 (approved 2026-11-09): a replicated log over the limit.
 const SYNC_TOO_LARGE = 'That log is too large to replicate here. Nothing was replicated.';
 const SYNC_TOO_LARGE_KEY = 'Log key:';
 const SYNC_NO_BOOTSTRAP = 'Nothing started. Sync needs at least one --bootstrap host:port.';
 const SYNC_BAD_BOOTSTRAP = 'Nothing started. A bootstrap address looks like host:port.';
-// D115 (c): printed when any bootstrap host is not 127.0.0.1, before sync starts or a library is read, and after the
+//: printed when any bootstrap host is not 127.0.0.1, before sync starts or a library is read, and after the
 // note of `library on`.
 const ADDRESS_WARNING = "Sync shows this machine's internet address to every machine it contacts.";
 
@@ -1482,7 +1496,7 @@ async function sync(dir, args, io) {
   if (store === null) return 1;
   let closed = false;
   try {
-    // Save the keys. If the store refuses one (it is one of the owner's own logs), the list goes back to what it was.
+    // Save the keys. If the store refuses one (it is one of the user's own logs), the list goes back to what it was.
     const before = await store.replicated();
     try {
       for (const key of parsed.replicate) await store.addReplicated(key);
@@ -1498,13 +1512,13 @@ async function sync(dir, args, io) {
     process.once('SIGINT', requestStop);
     process.once('SIGTERM', requestStop);
     let running = null;
-    // D106: with nothing to share and nothing to copy no swarm is made, and nothing else keeps the process open.
+    //: with nothing to share and nothing to copy no swarm is made, and nothing else keeps the process open.
     const keepOpen = setInterval(() => {}, 60000);
     try {
       // the network libraries load only for this command
       const { startSync, needsAddressWarning } = await import('./sync.js');
       if (needsAddressWarning(bootstrap)) io.out(`${ADDRESS_WARNING}\n`);
-      // D90: one line when a replicated log's copy is complete. A copy finished in an earlier run is reported at once,
+      //: one line when a replicated log's copy is complete. A copy finished in an earlier run is reported at once,
       // so such a line is held back until the start line has been printed.
       const say = ({ complete, total }) => io.out(`Copy complete (${complete} of ${total} logs).\n`);
       const early = [];
@@ -1513,7 +1527,7 @@ async function sync(dir, args, io) {
       const sayLarge = ({ key }) => io.out(`${SYNC_TOO_LARGE}\n${SYNC_TOO_LARGE_KEY} ${key}\n`);
       // io.syncOptions.nodeLimits is for tests (a lower limit, as the injected clock of `base room`). bin/angx.js builds
       // io without it and no argument sets it, so a run from the command line uses 10000 entries and 64 MiB.
-      // W9 to W11 and W13 (D157): what happened to a cited design, held back until the start line is printed.
+      // W9 to W11 and W13: what happened to a cited design, held back until the start line is printed.
       const earlyDesign = [];
       const sayDesign = ({ id, status }) => {
         const line = DESIGN_LINES.get(status);
@@ -1563,18 +1577,18 @@ async function sync(dir, args, io) {
   }
 }
 
-// ---- the fetch command (step 10.4b, D122 (i), D124): one attached file, taken on request ----
+// ---- the fetch command (step 10.4b): one attached file, taken on request ----
 // `fetch <node id> <seq> --to <file> --bootstrap host:port` reads the signal from the copy of that node's log in this
 // data folder (copied by `sync --replicate`), checks the link, and gets the file over the bootstrap network. It saves
-// the file only when its hash matches, and never over a file that is already there. Sentences: D124 (k).
+// the file only when its hash matches, and never over a file that is already there. Sentences:.
 const FETCH_USAGE = 'fetch needs a node id, a signal number, --to <file> and --bootstrap host:port, '
   + 'for example: fetch <node id> 3 --to ./file --bootstrap 127.0.0.1:49737';
 const FETCH_NO_BOOTSTRAP = 'Nothing started. Fetching a file needs at least one --bootstrap host:port.';
-// the existing sentence for a node id (D97), repeated here because this file may not take it from the key code
+// the existing sentence for a node id, repeated here because this file may not take it from the key code
 const NOT_A_NODE_ID = 'not a valid node id: it must be exactly 64 lowercase hex characters';
 const FETCH_BAD_SEQ = 'The signal number must be a whole number, for example 3.';
 const FETCH_EXISTS = 'That file already exists, so nothing was fetched. Choose a file name that is not in use.';
-// W9, W10, W11 and W13 (D157), by the status sync reports.
+// W9, W10, W11 and W13, by the status sync reports.
 const DESIGN_LINES = new Map([
   ['kept', (id) => `Design kept: ${id}`],
   ['left-out', (id) => `Design left out: ${id}. It did not pass its checks.`],
@@ -1679,10 +1693,10 @@ async function fetchCommand(dir, args, io) {
   return 0;
 }
 
-// ---- library (step 9.9, D114): the state, the switch, and which nodes are in it ----
+// ---- library (step 9.9): the state, the switch, and which nodes are in it ----
 // The key is not given out before step 9.10 (nothing serves the library yet). Every change is one question, answered
-// yes or no, and is refused with one sentence while another angx program holds the data folder (D114 (i)).
-// The owner's sentence of 2026-11-29 (D217), the same as the client's Library tab.
+// yes or no, and is refused with one sentence while another angx program holds the data folder.
+// The user's sentence of 2026-11-29, the same as the client's Library tab.
 const WHAT_IT_IS = 'Your library is a list of your own nodes and of nodes you replicate and chose to add. '
   + 'While it is on, anyone with its key can read the list and see that your own nodes belong to the same steward.';
 const KEY_OFF = 'No key can be given out because the library is off. Switch it on first.';
@@ -1715,7 +1729,7 @@ function libraryState(view, full) {
     }
   }
   lines.push('', 'Replicated nodes',
-    REPLICATED_NOTE); // L6 (D224): the client's own sentence
+    REPLICATED_NOTE); // L6: the client's own sentence
   if (view.replicated.length === 0) lines.push('You are currently not replicating any nodes.');
   for (const r of view.replicated) {
     const shown = r.description === null ? 'no copy yet' : plain(r.description);
@@ -1762,7 +1776,7 @@ async function askAndChange(store, io, question, change, note) {
   return 0;
 }
 
-// ---- library read (step 9.10, D115 (g), (h)): another steward's library, by its key ----
+// ---- library read (step 9.10, (h)): another steward's library, by its key ----
 const READ_NO_BOOTSTRAP = 'Nothing started. Reading a library needs at least one --bootstrap host:port.';
 const READ_HEADING = 'Nodes in this library:';
 const READ_EMPTY = 'There are currently no nodes in this library.';
@@ -1850,7 +1864,7 @@ async function libraryRead(dir, args, io) {
     io.out(`${READ_EMPTY}\n`);
     return 0;
   }
-  // step 17.3b.3 (D217, owner decision 3 A): a node the library only replicates is marked, never shown as
+  // step 17.3b.3 (user decision 3 A): a node the library only replicates is marked, never shown as
   // its steward's own
   const nodeLines = lines.map((l) => `${plain(l.nodeId)}${l.replicates === true ? '  replicates' : ''}`);
   io.out(`${READ_HEADING}\n${nodeLines.join('\n')}\n`);
@@ -1939,22 +1953,22 @@ async function library(dir, args, io) {
   return 1;
 }
 
-// ---- base (step 13.4, D140): a base is made and restored from the command line ----
+// ---- base (step 13.4): a base is made and restored from the command line ----
 
 // What clears the screen and its scroll history: ESC [ 2 J erases the display, ESC [ 3 J erases the scroll-back
 // where the terminal supports it, ESC [ H moves the cursor home. bin/angx.js writes it to a terminal.
 export const CLEAR_SCREEN_AND_HISTORY = '\u001b[2J\u001b[3J\u001b[H';
 
-// The sentences of D140 (lines 7 to 17) and the owner's answers of 2026-11-06 (N1, N2, N4, N6 to N8, N10, and the
+// The sentences of and the user's answers of 2026-11-06 (N1, N2, N4, N6 to N8, N10, and the
 // not-a-terminal sentence). The CLI adds "Error: " to a refusal.
 // BASE_SEED_LINES, BASE_PUBLIC_WARNING, BASE_PROMPTS, BASE_CHECK_HEADER, BASE_RETYPE_WRONG, BASE_READY, BASE_RESTORED,
 // BASE_FORM_KEYS, BASE_REQUIRED_SENTENCE and baseTooLong are in src/base-setup.js, shared with the client
 // (step 17.4.4).
 const BASE_ENTER = 'Press Enter when both copies are written.';
-// One prompt (owner, 2026-11-06; replaces D140 line 14 and N4 as the CLI prompt).
+// One prompt (user, 2026-11-06; replaces line 14 and N4 as the CLI prompt).
 const BASE_RETYPE_PROMPT = 'Type the whole seed from the copy that goes into the envelope, '
   + 'or type show to see it again.';
-// New, approved by the owner on 2026-11-06 (finding 8): one line under the header, before the hidden prompt.
+// New, approved by the user on 2026-11-06 (finding 8): one line under the header, before the hidden prompt.
 const BASE_NOTHING_SHOWS = 'Nothing shows while you type.';
 const BASE_NO_SEED_TYPED = 'No seed was typed. Nothing was written.';
 const BASE_NOT_A_TERMINAL = 'This output is not a terminal, so the seed could end up saved in a file. '
@@ -1966,7 +1980,7 @@ const BASE_RESTORED = 'The base is restored. Its room is empty: stewards leave t
 const BASE_NEEDS = 'base needs init, restore or room.';
 
 // The seed as it shows on screen: one string of 64 characters, as `init` shows the steward seed (step 16.7, finding 1,
-// owner 2026-11-23; D157 had eight groups of eight). The retype still accepts the groups (seedsMatch).
+// user 2026-11-23; had eight groups of eight). The retype still accepts the groups (seedsMatch).
 function seedGrid(seedHex) {
   return `${seedHex}\n`;
 }
@@ -1993,7 +2007,7 @@ async function baseInit(dir, io) {
   // The end of input (Ctrl+D, a closed input): asking again would loop for ever. An io that cannot say is
   // treated as ended.
   const inputEnded = () => typeof io.inputEnded !== 'function' || io.inputEnded() === true;
-  // The network part of the notice comes before the base is made (step 17.4d, D224); no pause.
+  // The network part of the notice comes before the base is made (step 17.4d); no pause.
   io.out(`${NOTICE_TITLE}\n${BASE_NETWORK_LINES.join('\n')}\n\n`);
   io.out(`${BASE_PUBLIC_WARNING}\n\n`);
   const form = {};
@@ -2119,28 +2133,28 @@ async function baseCommand(dir, args, io) {
 }
 
 
-// ---- the room and the check-in (step 14A.2, D150 A1 to A15, A37; D140 lines 18 to 35) ----
-export const ROOM_OPEN = 'The room is open. Type close and press Enter to close it.'; // W12 (D157), replaces A2
+// ---- the room and the check-in (step 14A.2 A1 to A15, A37; lines 18 to 35) ----
+export const ROOM_OPEN = 'The room is open. Type close and press Enter to close it.'; // W12, replaces A2
 const ROOM_CLOSED = 'The room is closed.';
 const PORT_BAD = 'The port must be a whole number from 1 to 65535, for example 4000.';
 const PORT_BUSY = 'That port is already in use. Pick another, or leave --port out.';
-// C1 and C2 (17.4f, owner 2026-11-30): the two refusals of `base room --address`; C2 ends with the list.
+// C1 and C2 (17.4f, user 2026-11-30): the two refusals of `base room --address`; C2 ends with the list.
 const ROOM_ADDRESS_BAD = 'The address must be a private address of this device, for example 192.168.4.1.';
 const ROOM_ADDRESS_NOT_HERE = 'This device has no such address. Its private addresses are:';
 const CHECKIN_USAGE = "checkin needs your node and the base's address, "
   + 'for example: checkin op/1 --address 127.0.0.1:4000';
-// Row 2 of the 17.4 decision message (D219 (3), owner 2026-11-29): replaces "must be 127.0.0.1 and a port".
+// Row 2 of the 17.4 decision message (user 2026-11-29): replaces "must be 127.0.0.1 and a port".
 const ADDRESS_BAD = "The base's address must be a private address and a port, "
   + 'for example 192.168.4.1:4000 or 127.0.0.1:4000.';
 const CHECKIN_HEADER = 'CHECK IN';
 const CHECKIN_JOIN = "Join the base's own Wi-Fi network. Then type the code shown on the base's screen.";
 const CODE_PROMPT = 'Code: ';
 const CHECKED_IN = ['You are checked in. You stay checked in while you are connected to this base.',
-  'The base gave you a slip. Nothing about you stays here unless you leave a copy.']; // F9 (D192)
+  'The base gave you a slip. Nothing about you stays here unless you leave a copy.']; // F9
 const RECEIPT_NOTICE = 'While you are checked in, others here can get a receipt that shows they met your node. '
   + 'If they post a "real", that meeting is public.';
-// W1 and W2 (D157) replace D140 lines 30 and 31; line 32 is unchanged.
-// L4 (D224, owner 2026-11-30): one line replaces the four copy lines of D140, D184 B1 and D206 S7; what a copy carries
+// W1 and W2 replace lines 30 and 31; line 32 is unchanged.
+// L4 (user 2026-11-30): one line replaces the four copy lines of B1 S7; what a copy carries
 // and who sees it now stands in the notice (N9, N10).
 const COPY_LINES = ["A copy of this node's log and every witness log you hold about it stays in this base's room, "
   + 'where others who left a copy can read it.'];
@@ -2148,7 +2162,7 @@ const COPY_QUESTION = "Leave a copy of this node's log in this base's room? Type
 const NO_COPY = 'No copy was left.';
 const END_CHECKIN = 'Press Enter to end the check-in.';
 const COPY_LEFT = 'The copy is in the room. This base is now a place of yours.';
-// F26 (D192): the same node at a base that is already in its copies list (node and base together)
+// F26: the same node at a base that is already in its copies list (node and base together)
 const COPY_LEFT_AGAIN = 'The copy is in the room.';
 // the sentence for a copy just left, chosen BEFORE the copy is recorded (a copies file that cannot be read counts as a
 // first visit; the recording step says why it cannot be read)
@@ -2160,7 +2174,7 @@ function copyLeftSentence(dir, baseId, node) {
   }
 }
 const NOT_CHECKED_IN = 'You are no longer checked in.';
-const NO_SLIPS = 'You hold no slips. You get one each time you check in.'; // W7 (D157), replaces A15
+const NO_SLIPS = 'You hold no slips. You get one each time you check in.'; // W7, replaces A15
 
 const portOf = (text) => {
   const ok = /^[0-9]{1,5}$/.test(text) && Number(text) >= 1 && Number(text) <= 65535;
@@ -2172,8 +2186,8 @@ const groupCode = (code) => `${code.slice(0, 3)} ${code.slice(3)}`;
 // the address and the code on screen, `close` closes it.
 async function baseRoom(dir, args, io) {
   let port = 0;
-  // `--port <n>` opens the room; `--max-size <MB>` and/or `--max-copies <n>` set the two limits and open nothing (D184)
-  // `--sync on|off` and `--bootstrap host:port` (any number) are about going online (D185 S4)
+  // `--port <n>` opens the room; `--max-size <MB>` and/or `--max-copies <n>` set the two limits and open nothing
+  // `--sync on|off` and `--bootstrap host:port` (any number) are about going online (S4)
   const given = { bootstrap: [] };
   for (let i = 0; i < args.length; i += 2) {
     const key = {
@@ -2195,7 +2209,7 @@ async function baseRoom(dir, args, io) {
     }
     return baseLimits(dir, given, io);
   }
-  // Step 17.4f (D225): `--address <private address>` picks the address the room listens on, one of this device's own
+  // Step 17.4f: `--address <private address>` picks the address the room listens on, one of this device's own
   // private addresses (127.0.0.1 included), as the client does. No option: 127.0.0.1. Checked before anything is
   // opened.
   let host;
@@ -2232,7 +2246,7 @@ async function baseRoom(dir, args, io) {
     }
     throw e;
   }
-  // Going online (D185 S4): asked once, kept in the base's settings; the room's own module never touches the
+  // Going online (S4): asked once, kept in the base's settings; the room's own module never touches the
   // swarm, this program starts the replicator and the serving swarm beside it.
   const wish = await decideOnline({ base, given, io });
   if (wish === null) {
@@ -2263,7 +2277,7 @@ async function baseRoom(dir, args, io) {
     }
   }
   const terminal = io.isTerminal === true;
-  // Step 17.4.3 (D219 (1), (3)): "Code: 123 456, changes in 42 s", the approved row 1; the sentence "This code changes
+  // Step 17.4.3 ((3)): "Code: 123 456, changes in 42 s", the approved row 1; the sentence "This code changes
   // every minute." is not printed where this line shows the time left.
   const codeLine = () => `Code: ${groupCode(room.code())}, changes in ${room.codeTimeLeft()} s`;
   let shown = room.code();
@@ -2290,7 +2304,7 @@ async function baseRoom(dir, args, io) {
     io.out(`${line}\n`);
   }, typeof io.pollMs === 'number' ? io.pollMs : 1000);
   try {
-    // D157: the room closes only on the word close; any other line, a pasted line break included, is ignored. An
+    //: the room closes only on the word close; any other line, a pasted line break included, is ignored. An
     // ended input closes it too, so this never loops.
     for (;;) {
       const line = await io.ask('');
@@ -2307,12 +2321,14 @@ async function baseRoom(dir, args, io) {
   return 0;
 }
 
-// The check-in shared by `checkin` and `witness --address` (step 14A.3; D150 (2)): the node and the slips file are
+// The check-in shared by `checkin` and `witness --address` (step 14A.3;): the node and the slips file are
 // looked at before any socket is opened, the code is asked, the slip is kept, and A10 and A37 are shown. Resolves with
 // the open connection, or with null after printing why (nothing half-done; a connection that could not keep its slip
 // is closed).
-// `stampFor` (step B, D195 (1)): the fingerprint of the entry the check-in is for, when there is one; see checkIn.
-async function checkInAt(store, dir, name, address, io, { stampFor } = {}) {
+// `stampFor` (step B): the fingerprint of the entry the check-in is for, when there is one; see checkIn.
+// `typed` (C4, F33): an object that keeps the code the steward typed, so a second check-in at the same base in the same
+// command does not ask for it again (the code is good for a minute).
+async function checkInAt(store, dir, name, address, io, { stampFor, typed } = {}) {
   let keyPair;
   try {
     keyPair = store.nodeKeyPair(name);
@@ -2334,8 +2350,12 @@ async function checkInAt(store, dir, name, address, io, { stampFor } = {}) {
     }
     throw e;
   }
-  io.out(`${CHECKIN_HEADER}\n\n${CHECKIN_JOIN}\n\n`);
-  const code = (await io.ask(CODE_PROMPT)).replace(/\s+/g, '');
+  let code = typed?.code;
+  if (code === undefined) {
+    io.out(`${CHECKIN_HEADER}\n\n${CHECKIN_JOIN}\n\n`);
+    code = (await io.ask(CODE_PROMPT)).replace(/\s+/g, '');
+    if (typed !== undefined) typed.code = code;
+  }
   let conn;
   try {
     conn = await checkIn({ host: address.host, port: address.port, keyPair, code, stampFor });
@@ -2406,7 +2426,7 @@ async function checkinCommand(dir, args, io) {
     }
     if (!ended) {
       io.out(`${END_CHECKIN}\n`);
-      // step 17.3b.2 (D217): only a window gives `io.room`; it reads the room through this browser while the check-in
+      // step 17.3b.2: only a window gives `io.room`; it reads the room through this browser while the check-in
       // lasts and is told when it is over. A terminal has none and the command is as it was.
       if (io.room !== undefined) io.room.offer(createRoomBrowser({ store, dir, conn }));
       try {
@@ -2423,12 +2443,12 @@ async function checkinCommand(dir, args, io) {
   }
 }
 
-// `slips forget [--base <Base ID>]` (step 14A.6, D155; F1 to F7 approved 2026-11-09, F6 is NO_SLIPS): asks, and only a
+// `slips forget [--base <Base ID>]` (step 14A.6; F1 to F7 approved 2026-11-09, F6 is NO_SLIPS): asks, and only a
 // yes forgets. Only slips.json changes; a slip already inside a "not real" stays in that entry.
-// S18, S19 and S20 (D195, the owner's sentences of 2026-11-21) replace F1, F2 and F3: a slip is no longer used for a
+// S18, S19 and S20 (the user's sentences of 2026-11-21) replace F1, F2 and F3: a slip is no longer used for a
 // "not real", so the questions no longer say so.
 const FORGET_ALL_QUESTION = 'Forget every slip you hold? Type yes or no: ';
-// W6 (D157): the first 8 characters of the Base ID name the base.
+// W6: the first 8 characters of the Base ID name the base.
 const forgetBaseQuestion = (baseId) => `Forget your slips from base ${baseId.slice(0, 8)}? Type yes or no: `;
 const FORGOTTEN = 'Your slips are forgotten.';
 const NOT_FORGOTTEN = 'No slip was forgotten.';
@@ -2506,9 +2526,9 @@ async function slipsCommand(dir, args, io) {
   }
 }
 
-// ---- designs and pointers (step 14A.4; D150 A17 to A34, (8) and (9); N1 to N4 approved 2026-11-09) ----
-// Flags only, no prompts. Nothing goes into a drive (D144 C11): there is no --drive, so it is an unknown option.
-const DESIGN_NEEDS = 'design needs new, version, list, show or fetch.'; // W22 of D181
+// ---- designs and pointers (step 14A.4; A17 to A34, (8) and (9); N1 to N4 approved 2026-11-09) ----
+// Flags only, no prompts. Nothing goes into a drive (C11): there is no --drive, so it is an unknown option.
+const DESIGN_NEEDS = 'design needs new, version, list, show or fetch.'; // W22 of
 const DESIGN_NEW_USAGE = 'design new needs --description, --domain and --open-to-pointers (yes or no), for example: '
   + 'design new --description "Water filter plan" --domain water --open-to-pointers yes';
 const DESIGN_VERSION_USAGE = 'design version needs a design name such as ds/0 and the whole set again: '
@@ -2551,7 +2571,7 @@ async function designNew(dir, args, io) {
   const store = await openStore(dir, io);
   if (store === null) return 1;
   try {
-    // D181 (OD5 A): with --file the core checks the rest of the entry first, then the file goes into the design's
+    //: with --file the core checks the rest of the entry first, then the file goes into the design's
     // drive, and the entry that names it is written last.
     let attached = null;
     if (opts['--file'] !== undefined) {
@@ -2642,7 +2662,7 @@ async function designList(dir, args, io) {
     }
     let damaged = false;
     for (const d of all) {
-      // A damaged design is shown with N4, never skipped and never printed (owner, 2026-11-09, Q1).
+      // A damaged design is shown with N4, never skipped and never printed (user, 2026-11-09, Q1).
       if (!d.valid) {
         damaged = true;
         io.out(`${designDamaged(d.name)}\n`);
@@ -2669,7 +2689,7 @@ async function designShow(dir, args, io) {
   const store = await openStore(dir, io);
   if (store === null) return 1;
   try {
-    // The store refuses a name that is not ds/<number> with the approved sentence (D146); this file never
+    // The store refuses a name that is not ds/<number> with the approved sentence; this file never
     // touches key derivation.
     try {
       await store.readDesign(name);
@@ -2697,12 +2717,12 @@ async function designShow(dir, args, io) {
   }
 }
 
-// `design fetch <design id or ds/n> --to <folder> --bootstrap host:port [--version <n>]` (D181, OD4 A). Only a design
+// `design fetch <design id or ds/n> --to <folder> --bootstrap host:port [--version <n>]` (OD4 A). Only a design
 // this folder keeps; the newest version that has a file unless a version is named. The sentences W23 to W39 are the
-// owner's, exactly; W23 is S5, W28 is S6, W29 is S8, W30 is S7 and W36 is designDamaged. A design name of this folder
+// user's, exactly; W23 is S5, W28 is S6, W29 is S8, W30 is S7 and W36 is designDamaged. A design name of this folder
 // is the steward's own design: its file is already here, so nothing is fetched. FETCH_NO_BOOTSTRAP and
-// SYNC_BAD_BOOTSTRAP are the sentences of `fetch` (D124), reused.
-// W39 of D181, as changed by the owner 2026-11-15.
+// SYNC_BAD_BOOTSTRAP are the sentences of `fetch`, reused.
+// W39 of, as changed by the user 2026-11-15.
 const DESIGN_FETCH_USAGE = 'design fetch needs a design ID and --to <folder>.';
 const DESIGN_FILE_SAVED_PATH = (file) => `File: ${file}`;
 const DESIGN_FILE_NOT_CHECKED = 'The contents of this file were not checked.';
@@ -2869,7 +2889,7 @@ async function pointerCommand(dir, args, io) {
 
 const HANDLERS = { init, status, register, nodes, signal, witness, show, fetch: fetchCommand, verify, export: exportBackup, import: importFile, restore, demo, sync, library, base: baseCommand, checkin: checkinCommand, slips: slipsCommand, design: designCommand, pointer: pointerCommand, line: lineHandler, query: queryCommand, privacy: privacyCommand };
 
-// `privacy` (step 17.4d, D224): prints the notice "What others can see". It reads and writes no folder, so it needs no
+// `privacy` (step 17.4d): prints the notice "What others can see". It reads and writes no folder, so it needs no
 // --data.
 async function privacyCommand(dir, args, io) {
   // 17.6: the same sentences under the four small headings of the client
@@ -2901,7 +2921,7 @@ export async function run(args, io) {
     return 0;
   }
   if (!COMMANDS.includes(command)) {
-    // D98: the word that was typed is not repeated.
+    //: the word that was typed is not repeated.
     io.err(`Error: unknown command; the commands are listed below\n\n${USAGE}\n`);
     return 1;
   }
@@ -2916,7 +2936,7 @@ export async function run(args, io) {
   try {
     return await HANDLERS[command](parsed.data, commandArgs, io);
   } catch (e) {
-    // D241: a log over the model's limit (D240) reaches every reader here; the approved read sentence alone, never the
+    //: a log over the model's limit reaches every reader here; the approved read sentence alone, never the
     // data-folder sentence and never "Error:".
     if (e instanceof LogsTooLong) {
       io.err(`${TOO_LONG_READ}\n`);
@@ -2938,8 +2958,8 @@ export async function run(args, io) {
       io.err(`${FOLDER_HELD}\n`);
       return 1;
     }
-    // An error that is not about the data folder (a programming error, a network error): W2 (E1 of D225), no detail
-    // that could hold a path (D43, D65).
+    // An error that is not about the data folder (a programming error, a network error): W2 (E1 of), no detail
+    // that could hold a path.
     if (isNotAboutFolder(e)) {
       io.err(`${COULD_NOT_DO}\n`);
       return 1;

@@ -2,9 +2,9 @@ import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { TransferError, backupFileName } from '../src/transfer.js';
 
-// The plain wording of export and import for the window (D66 APP WORDING, D67), and the small helpers the two requests use.
+// The plain wording of export and import for the window (APP WORDING), and the small helpers the two requests use.
 // The core keeps its own sentences, which the CLI shows; the app words an error itself from its code and log name. No
-// sentence made here holds a path, a key or a log name (D50).
+// sentence made here holds a path, a key or a log name.
 
 const IMPORT_FALLBACK = 'the file could not be imported.';
 

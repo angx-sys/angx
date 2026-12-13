@@ -18,13 +18,13 @@ import {
   RETIRED_TEXT, NOT_RETIRED_TEXT, SERVING_WARNING,
 } from '../src/base-commands.js';
 
-// Step 17.4.4 (D219, owner decisions 2, 3 B and the sheet 17.4-S1): what the client's main process does for a base. The
+// Step 17.4.4 (user decisions 2, 3 B and the sheet 17.4-S1): what the client's main process does for a base. The
 // window never sends a folder: the caller (app/handlers.js) gives the folder in use, and a reply holds no path. It
 // sends only fixed verbs and typed text, and every reply is a plain object. The seed of a new base is made and held
 // here; the window is shown it once, the retyped seed is compared here, and nothing is written before it matches (E4,
-// D140). The seed is never in any other reply. The room listens only on a private address of this device (never the
+//). The seed is never in any other reply. The room listens only on a private address of this device (never the
 // any-address); going online uses the entry points the steward typed and nothing else (no default network). The
-// sentences are the command line's own (src/base-commands.js, src/base-setup.js) and the ones approved in D219 (3).
+// sentences are the command line's own (src/base-commands.js, src/base-setup.js) and the ones approved in.
 
 // only a page that is not ours gets here
 const REFUSED = { ok: false, error: 'refused: not a valid request for this step' };
@@ -34,7 +34,7 @@ const NO_ADDRESS = 'No private address was found on this device. Turn on the Wi-
 const OFF_BY_ITSELF = 'This base will not go online by itself when it starts.';
 const RESTORE_DIALOG = { title: 'Choose the backup folder of this base', properties: ['openDirectory'] };
 const MAX_TEXT = 2000;
-// E1 (17.4f, owner 2026-11-30): the text of an unexpected error may hold a path (D43, D65), so it never reaches the
+// E1 (17.4f, user 2026-11-30): the text of an unexpected error may hold a path, so it never reaches the
 // window. An error text goes through only when it equals one of the fixed sentences the core or the client already
 // exports (none holds a path); everything else is E1. There is no check of the error's code: only the text counts.
 const E1 = 'This could not be done. Try again.';

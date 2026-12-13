@@ -1,8 +1,8 @@
-// The sentences that tell a viewer what the walk found (step 16.3; D196 Q1 to Q13, D197 H1 to H5b, approved
-// exactly by the owner, rule 29). This is the only code that says "reached" (Safety 6): every line here is made
+// The sentences that tell a viewer what the walk found (step 16.3; Q1 to Q13 H1 to H5b, approved
+// exactly by the user, rule 29). This is the only code that says "reached" (Safety 6): every line here is made
 // from an answer of the resolver (src/resolver.js), which gets its answers from the rules model; nothing here
 // judges anything, and a line that the answer does not support is never made. No score, no count of witnesses
-// and no mark of trust is ever produced (D38).
+// and no mark of trust is ever produced.
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const steps = (n) => plural(n, 'step', 'steps');
@@ -13,7 +13,7 @@ export const reachedLine = (n) => (n === 0 ? 'Reached, your own place.' : `Reach
 export const NOT_REACHED = 'Not reached from your places.';
 
 // Q4 to Q7: one witness's word, about a node (what was seen working) or about a base (a shared space).
-// D1 (D242): the sentence about a node depends on the log of the node: R1, N1 (operational), R2, N2 (commons).
+//: the sentence about a node depends on the log of the node: R1, N1 (operational), R2, N2 (commons).
 // With no known log the word is shown alone.
 const MEANING = {
   node: {
@@ -27,7 +27,7 @@ const MEANING = {
     },
   },
   base: {
-    // W7, W8 (D242), replace the sentences of D219 (3) and D195
+    // W7, W8, replace the sentences of
     real: 'I was here, and this is an open, shared space: anyone can walk in at its open times '
       + 'without paying or joining, and the device stands where everyone can see it.',
     'not-real': 'I was here, and this is not the open, shared space it claims to be.',
@@ -39,7 +39,7 @@ export function meaningOf(about, word, log) {
   return set?.[word] ?? null;
 }
 const HEAD = { real: 'Real', 'not-real': 'Not real' };
-// W1 (owner 2026-11-21): a witness in your own place is "in your own place", not "0 steps away". An unknown distance is
+// W1 (user 2026-11-21): a witness in your own place is "in your own place", not "0 steps away". An unknown distance is
 // never said as a number: the caller leaves such a witness out.
 export function wordLine({ about, word, by, steps: away, log = null }) {
   if (HEAD[word] === undefined || (about !== 'node' && about !== 'base')) {
@@ -56,7 +56,7 @@ export const CUT_WARNING = 'Warning: a line to this base was cut, with two "not 
 export const NOT_A_START = 'You said "not real" about this place, so your view no longer starts here. '
   + 'Only you see this.';
 
-// Q14 (step 16.4, D199; D161 (3)): two different versions of a log were seen, both signed by its one key. A warning
+// Q14 (step 16.4;): two different versions of a log were seen, both signed by its one key. A warning
 // only: the copy held is the first one seen, nothing counts or does not count because of it, and the second version is
 // never shown as the log. Shown next to the node or base whose log forked, and for that alone.
 export const FORK_NODE = 'Warning: two different versions of this node\'s log were seen. '
@@ -71,7 +71,7 @@ export const lastCopyLine = (days) => (days === null || days === undefined ? nul
 // Q11
 export const noCopyLine = (base) => `Not reached yet: the way goes through ${base}, `
   + 'which did not answer, and you hold no copy of it.';
-// Q12 (B4.4, D238): `names` is the way taken, the place it started at first and the base reached last; every base on
+// Q12 (B4.4): `names` is the way taken, the place it started at first and the base reached last; every base on
 // the way is named, none is left out, and the number of steps is the number of arrows.
 export function waySentence(names) {
   return `Why: your place ${names.join(' → ')}.`;

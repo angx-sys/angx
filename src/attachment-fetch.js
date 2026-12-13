@@ -6,11 +6,11 @@ import Hyperdrive from 'hyperdrive';
 import { attachmentHash } from './attachment-hash.js';
 import { ATTACHMENT_MAX } from './attachment-write.js';
 
-// Fetching one attached file (D122 (d), (i); ENTRY-FORMAT section 12 "Fetching"). Only when the steward asks for one
+// Fetching one attached file ((i); ENTRY-FORMAT section 12 "Fetching"). Only when the steward asks for one
 // file.
 //
 // checkAttachmentLink(body) says whether a signal's body has a link this client fetches: the form our writer writes,
-// and both extra fields. fetchAttachment() then does the network part:
+// and both extra fields. fetchAttachment then does the network part:
 //  - a Corestore of its own in a new run folder of the data folder (the library read's guarded folder), removed when
 //    the run ends, so nothing that was fetched stays on this computer except the file the caller saves;
 //  - one swarm, made with the caller's bootstrap list (none given and the real network not asked for with
@@ -43,7 +43,7 @@ export function checkAttachmentLink(body) {
   return { ok: true, key: form[1], hash: form[2], version };
 }
 
-// Step 17.4c (D223): a fetch needs a list of test-network entries, or the real network asked for with exactly `true`
+// Step 17.4c: a fetch needs a list of test-network entries, or the real network asked for with exactly `true`
 // (the client's "save the file" reaches the network the way its "refresh" does). Neither is no choice.
 export function checkNetworkChoice({ bootstrap, publicNetwork } = {}) {
   if (Array.isArray(bootstrap) && bootstrap.length > 0) return { ok: true };
@@ -91,7 +91,7 @@ export async function fetchAttachment({
 
     const work = (async () => {
       await swarm.flush();
-      // The drive's version is not known yet (checked by probe: update() gave false and version 1 while the signed
+      // The drive's version is not known yet (checked by probe: update gave false and version 1 while the signed
       // version 2 was still readable); the checkout below waits for the entries it needs, and the time limit ends it.
       const blobs = await drive.getBlobs(); // opens once the index is held
       blobsCore = blobs.core;

@@ -3,20 +3,30 @@ import { checkWitnessProofs } from './witness-proof.js';
 import { FORK_NODE } from './answer-lines.js';
 import { plain } from './query.js';
 
-// Step 17.5d.2a (D234): a witness's name, a witness's message and a base's name come from other logs. They are
+// Step 17.5d.2a: a witness's name, a witness's message and a base's name come from other logs. They are
 // given to the window and to the room's view through `plain`, the one rule of src/query.js, so that they cannot
 // flip, hide or end a line. Only what is shown is cleaned: the words read from the logs, their order and their
 // proofs are not changed.
 const shown = (text) => (typeof text === 'string' ? plain(text) : text);
 
-// The pieces of the node view (step 8, D58, D59; the witness words, step 17.2, D212) that the window's
-// own nodes and the nodes of a room (step 17.3b.2, D217) are shown with, so that both show the same
+// The pieces of the node view (step 8; the witness words, step 17.2) that the window's
+// own nodes and the nodes of a room (step 17.3b.2) are shown with, so that both show the same
 // words in the same way. Everything here is a pure reading of logs that were already checked: it writes
 // nothing and trusts nothing it has not been given checked.
 
 export const shortOf = (id) => id.slice(0, 8);
 
 // The name of a base this device holds the identity of, else the first 8 characters of its Base ID.
+// C4 (F26): whether this device holds a name for the base (otherwise baseNameOf gives the first 8 characters).
+export function baseIsNamed(dir, baseId) {
+  try {
+    const name = readHeldBase(dir, baseId)?.identity?.[0]?.body?.name;
+    return typeof name === 'string' && name !== '';
+  } catch {
+    return false;
+  }
+}
+
 export function baseNameOf(dir, baseId) {
   try {
     const name = readHeldBase(dir, baseId)?.identity?.[0]?.body?.name;
@@ -35,7 +45,7 @@ export function proofOfWord(body) {
 }
 
 // Every witness word about one node in the given logs (arrays of blocks). `replaced` is true for a word that is not the
-// highest seq of its witness node for this observed node: seq, never ts (D119 (4)). A pure read; nothing is counted.
+// highest seq of its witness node for this observed node: seq, never ts. A pure read; nothing is counted.
 // Sorted by witness node id, then seq.
 export function wordsAbout(logs, observedNodeId, { withProof = false } = {}) {
   const words = [];
@@ -84,7 +94,7 @@ const text = (v) => typeof v === 'string';
 export function nodeViewOf({ blocks, valid, nodeId, log, inLibrary, witnessWords, forked = false, patterns = null }) {
   if (blocks.length === 0) return { ok: false, error: 'node: is not registered' };
   const reg = blocks[0].body;
-  // Location is optional since D182: left out is fine, present but not text is unreadable.
+  // Location is optional since: left out is fine, present but not text is unreadable.
   if (reg?.type !== 'register' || !['node_type', 'description', 'curation', 'ts'].every((k) => text(reg[k]))
     || (reg.location !== undefined && !text(reg.location))) {
     return { ok: false, error: 'node: registration cannot be read' };
@@ -105,7 +115,7 @@ export function nodeViewOf({ blocks, valid, nodeId, log, inLibrary, witnessWords
     signal.afterRetirement = retiredAt !== -1 && i > retiredAt;
     signals.push(signal);
   });
-  signals.reverse(); // newest first, by position in the log (D58)
+  signals.reverse(); // newest first, by position in the log
   const node = {
     log,
     shortId: shortOf(nodeId),
@@ -116,9 +126,9 @@ export function nodeViewOf({ blocks, valid, nodeId, log, inLibrary, witnessWords
     signals,
     witnessWords,
   };
-  // step 17.3b.4 (D199, D218): two versions of this log were seen; a warning only, the copy held is the first seen
+  // step 17.3b.4: two versions of this log were seen; a warning only, the copy held is the first seen
   if (forked === true) node.forkWarning = FORK_NODE;
-  // step 17.4b (D221): the counts of src/patterns.js, only when the caller gives them (a node with no signal has none)
+  // step 17.4b: the counts of src/patterns.js, only when the caller gives them (a node with no signal has none)
   if (patterns !== null && typeof patterns === 'object') node.patterns = patterns;
   return { ok: true, node };
 }

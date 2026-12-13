@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync, renameSync, statSync } from 'node:fs';
 
-// The small file two peers of one side pass between them (step 17.3a, D213 (1), S9). The first peer of a proposal saves
+// The small file two peers of one side pass between them (step 17.3a, S9). The first peer of a proposal saves
 // it (`line propose --out`), a second peer of the proposer's base adds their signature (`line cosign`), and the first
 // peer sends it (`line propose --send`); the acceptance goes the same way on the receiving side. The file holds only
 // what a signed entry holds: public ids, citations and signatures. It is not an entry and is never written to a log,

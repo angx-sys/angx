@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync, renameSync, unlinkSync, readFileSync, statSyn
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 
-// The app's one remembered setting: the data folder path (D37). Never the seed.
+// The app's one remembered setting: the data folder path. Never the seed.
 
 const DAMAGED = 'settings.json could not be read; choose the folder again';
 const defaultFs = { mkdirSync, writeFileSync, renameSync, unlinkSync };
@@ -15,7 +15,7 @@ function isUsablePath(value) {
   return typeof value === 'string' && !value.includes('\0') && path.isAbsolute(value);
 }
 
-// { folder, problem }: folder is the saved path or null; problem is a plain message when the file exists but cannot be used (D42).
+// { folder, problem }: folder is the saved path or null; problem is a plain message when the file exists but cannot be used.
 export function readFolder(settingsFile) {
   let text;
   try {
@@ -50,7 +50,7 @@ export function saveFolder(settingsFile, folder, fs = defaultFs) {
   }
 }
 
-// D41: 'ok' if the path is an existing folder; otherwise 'missing' (a file at the path counts too). Creates nothing.
+//: 'ok' if the path is an existing folder; otherwise 'missing' (a file at the path counts too). Creates nothing.
 export function folderStatus(folder) {
   try {
     return statSync(folder).isDirectory() ? 'ok' : 'missing';

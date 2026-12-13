@@ -1,4 +1,4 @@
-// The stand-in bridge of the hidden measuring window (step 17.1d, D208 (3)). A .cjs file because a sandboxed
+// The stand-in bridge of the hidden measuring window (step 17.1d). A.cjs file because a sandboxed
 // preload cannot be an ES module. It has the same function names as preload.cjs, but every one answers at
 // once with a fixed, made-up reply: it never talks to the main process, the disk or the network, and holds no real
 // folder, identity or key. The measuring page uses it to reach the Register Node form and to make it show a one-line
@@ -52,4 +52,5 @@ contextBridge.exposeInMainWorld('angx', {
   search: () => no(REFUSAL),
   lineFile: () => no(REFUSAL),
   base: () => no(REFUSAL),
+  identityRestore: () => no(REFUSAL),
 });

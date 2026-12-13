@@ -1,15 +1,15 @@
 import { readFileSync, writeFileSync, renameSync } from 'node:fs';
 import path from 'node:path';
 
-// The local library file, library.json in the data folder (D108 (c), D112): whether the library is switched on,
-// and which of the owner's nodes are on it. Public ids only, never a secret. Off by default. A missing file
+// The local library file, library.json in the data folder: whether the library is switched on,
+// and which of the user's nodes are on it. Public ids only, never a secret. Off by default. A missing file
 // reads as off with no problem (a first run); a damaged file reads as off with the problem marked, and the
-// caller says so with the sentence below (D110 (h)). Nothing here is read from a peer.
+// caller says so with the sentence below. Nothing here is read from a peer.
 
-// The owner's sentence, exactly as in D110 (h).
+// The user's sentence, exactly as in.
 export const LIBRARY_SETTINGS_DAMAGED = 'The library settings could not be read, so the library is treated as off.';
 
-// The owner's sentences of step 9.9, exactly as in D114 (f) and (i). The sentence above stays for the tests that
+// The user's sentences of step 9.9, exactly as in and (i). The sentence above stays for the tests that
 // check it; the screens use these.
 export const LIBRARY_DAMAGED_SHOWN = 'The library is off because its settings could not be read.';
 export const NOTHING_CHANGED = 'Nothing was changed.';
@@ -25,7 +25,7 @@ const NODE_ID = /^[0-9a-f]{64}$/;
 const isIdList = (list) => Array.isArray(list) && list.every((id) => typeof id === 'string' && NODE_ID.test(id))
   && new Set(list).size === list.length;
 
-// Step 17.3b.3 (D217): the file may also hold `replicates`, the nodes of others that the steward
+// Step 17.3b.3: the file may also hold `replicates`, the nodes of others that the steward
 // replicates and has put in the library (ENTRY-FORMAT section 11.1). It is written only when it has an
 // entry, so a file without any is exactly the old file, and it is never one of the own `nodes`.
 function isValid(settings) {

@@ -2,10 +2,10 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { logKeyFromNodeId } from './derivation.js';
 
-// The list of log keys to replicate, kept in sync.json in the data folder (D77, D80).
+// The list of log keys to replicate, kept in sync.json in the data folder.
 // It holds public keys only, never a seed. A missing or damaged file reads as an empty list.
 
-// The owner's sentences, exactly as in D87 (e).
+// The user's sentences, exactly as in.
 export const REPLICATE_BAD_KEY = 'Nothing was replicated. A log key is 64 characters: 0 to 9 and a to f, lowercase.';
 export const REPLICATE_OWN_KEY = 'Nothing was replicated because that key belongs to one of your own logs.';
 
@@ -32,11 +32,11 @@ function listOf(list) {
   return list;
 }
 
-// The limits for a replicated node log (D150 (10)): the same numbers as for a design (src/design-copy.js).
+// The limits for a replicated node log: the same numbers as for a design (src/design-copy.js).
 export const MAX_NODE_ENTRIES = 10000;
 export const MAX_NODE_BYTES = 64 * 1024 * 1024;
 
-// design_lengths (step 14A.5, D147 (9b)): { <design id>: the number of entries that were checked when the copy was
+// design_lengths (step 14A.5): { <design id>: the number of entries that were checked when the copy was
 // kept or last refreshed }. An entry counts only for an id in the designs list and only as a whole number from 1.
 // Written only when a design is kept; an old file without it reads as no lengths.
 function lengthsOf(raw, designs) {
@@ -68,7 +68,7 @@ export function writeReplicated(dir, keys) {
   writeFile(dir, keys, listOf(file.designs), file.design_lengths);
 }
 
-// The design ids this folder keeps a copy of (D144 C13). A missing or damaged list reads as empty.
+// The design ids this folder keeps a copy of (C13). A missing or damaged list reads as empty.
 export function readHeldDesigns(dir) {
   return listOf(readFile(dir).designs);
 }
@@ -83,11 +83,11 @@ export function writeHeldDesigns(dir, ids, lengths = readHeldDesignLengths(dir))
   writeFile(dir, listOf(readFile(dir).replicated), ids, lengths);
 }
 
-// The owner's sentence of 2026-11-08 (step 14.4): a key that is a design this folder already keeps.
+// The user's sentence of 2026-11-08 (step 14.4): a key that is a design this folder already keeps.
 export const REPLICATE_HELD_DESIGN = 'Nothing was replicated because that key is a design, '
   + 'and this client already keeps a copy of it.';
 
-// Step 17.3b.2 (D217): one node saved to replicate from its typed id, the way `sync --replicate` saves a log key, with
+// Step 17.3b.2: one node saved to replicate from its typed id, the way `sync --replicate` saves a log key, with
 // the same refusals and the same sentences (nothing new is worded). The id is the node id, 64 lowercase hex characters;
 // the log it names is worked out from it. `store` is an open Store. Starts no network. Never throws for a refusal:
 // { ok: true } or { ok: false, sentence }.
