@@ -43,8 +43,18 @@ git clone https://github.com/angx-sys/angx.git
 cd angx
 npm install --ignore-scripts
 npx install-electron --no
+```
+
+Run these two commands once. The first makes root the owner of Electron's sandbox helper, the second lets it run with root's rights. The sandbox keeps the client's screens fenced off from the rest of your system, and your system allows it only this way:
+
+```
 sudo chown root:root node_modules/electron/dist/chrome-sandbox
 sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
+```
+
+Do not "fix" the error with `--no-sandbox`: that turns the sandbox off.
+
+```
 npm run app
 ```
 
