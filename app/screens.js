@@ -2189,6 +2189,22 @@
     };
   }
 
+  // H2: the result of an export or import (the green line, or the red block) that the panel on screen does not
+  // draw is shown in the bottom line instead, so a backup started from any tab loses nothing. Where the panel draws it,
+  // the bottom line stays as it was, so nothing shows twice. The sentences are the existing ones.
+  function backupResultInBar(state, view) {
+    if (view.tabs === null || !view.panel || !Array.isArray(view.panel.items)) return;
+    var items = view.panel.items;
+    if (state.block && !items.some(function (i) { return i.kind === 'block'; }) && view.error === null) {
+      var parts = state.block.lines.map(function (l) { return l.text; });
+      view.error = [state.block.heading].concat(parts).join(' ');
+    }
+    if (state.notice && state.backupNote === state.notice
+        && !items.some(function (i) { return i.kind === 'text' && i.text === state.notice; })) {
+      view.note = state.notice;
+    }
+  }
+
   function viewFor(state) {
     if (state.quiet) return quietView(state);
     if (!state.busy && !state.unreachable && isBaseMode(state)) return baseModeView(state);
@@ -2212,6 +2228,7 @@
     };
     // The backup buttons belong to the tab row, so only a screen with a tab row has them.
     if (view.tabs !== null) view.backup = backupFor(state);
+    backupResultInBar(state, view);
     return view;
   }
 
@@ -4097,6 +4114,7 @@
         } else {
           state.notice = 'Backup saved in the folder you chose: ' + filesText(reply.saved) + '.';
           state.hintFor = state.notice;
+          state.backupNote = state.notice;
           state.hintDesigns = reply.designs === true; // F19
         }
       }
@@ -4150,6 +4168,7 @@
         else state.error = hideKeys(reply.error);
       } else if (reply.canceled === false) {
         state.notice = 'Backup imported: ' + countsText(reply.updated, reply.upToDate) + '.';
+        state.backupNote = state.notice;
       }
       emit();
     }
@@ -4979,10 +4998,14 @@
       if (typeof reply.nodeId !== 'string' || !/^[0-9a-f]{64}$/.test(reply.nodeId)) return;
       var address = s.fields.address;
       var name = s.name;
+      // H3: the room node's own description, for the grey line under the id
+      var shownNode = s.room.node;
+      var described = shownNode && shownNode.registration ? shownNode.registration.description : null;
       stopPoll();
       try { await angx.endSession(); } catch (e) { /* the form opens anyway */ }
       state.session = { kind: 'witness', stage: 'form', name: name,
         fields: { nodeId: reply.nodeId, message: '', address: address, code: '' }, st: null, busy: false };
+      if (typeof described === 'string' && described !== '') state.session.nodeCaption = described;
       state.error = null;
       emit();
     }

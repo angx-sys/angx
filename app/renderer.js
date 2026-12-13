@@ -1290,9 +1290,14 @@
     bar.hidden = false;
   }
 
-  function showError(message) {
-    errorLine.textContent = message === null ? '' : message;
-    errorLine.hidden = message === null;
+  // H2: the line at the bottom shows the red message; when there is none it shows the green result of a backup
+  // (`note`) in its green look. A red message always wins.
+  function showError(message, note) {
+    var green = message === null && typeof note === 'string' && note !== '';
+    var line = green ? note : message;
+    errorLine.textContent = line === null ? '' : line;
+    errorLine.className = green ? 'errorline note' : 'errorline';
+    errorLine.hidden = line === null;
   }
 
   function render(view) {
@@ -1304,7 +1309,7 @@
     if (open !== null && form !== null && form.kind === open.kind && form.log === open.log) {
       updateForm(open);
       drawBar(view.bar);
-      showError(view.error);
+      showError(view.error, view.note);
       return;
     }
     form = null;
@@ -1341,7 +1346,7 @@
       if (typeof toFocus.focus === 'function') toFocus.focus();
     }
     drawBar(view.bar);
-    showError(view.error);
+    showError(view.error, view.note);
   }
 
   // Copies text for the steward from a button press and says whether it worked. A short-lived hidden field is selected

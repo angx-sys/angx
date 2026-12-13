@@ -74,6 +74,7 @@ button.plain:not(:disabled):hover, button.small:not(:disabled):hover { border-co
 .path { word-break: break-all; }
 .foot .small { flex: none; white-space: nowrap; }
 .errorline { flex: none; padding: 8px 20px; border-top: 1px solid var(--red); color: var(--red-text); font-size: 12px; }
+.errorline.note { border-top-color: var(--green); color: var(--green-text); } /* H2: the green result of a backup */
 
 /* The ready screen (step 7d). The tab row is the first thing inside main, so negative margins let it span the window. */
 /* 17.6 B3: will-change gives the row grey text smoothing, so no tab shows colour fringes on its brackets (checked by
