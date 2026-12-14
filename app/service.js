@@ -12,7 +12,7 @@ import {
 import {
   LIBRARY_BUSY, LIBRARY_DAMAGED_SHOWN, NOTHING_CHANGED, readLibrarySettings, readLibraryReplicates,
 } from '../src/library-settings.js';
-import { copyHeld } from '../src/held-logs.js';
+import { copyHeld, readHeldLogs } from '../src/held-logs.js';
 import { readSlips, SlipsFileError } from '../src/slips-file.js';
 import { readCopies, CopiesFileError } from '../src/copies-file.js';
 import { baseNameOf, nodeViewOf, wordViews } from '../src/node-view.js';
@@ -54,6 +54,10 @@ const Store = {
   open: async (dir) => sharedFor(dir)?.store ?? CoreStore.open(dir),
   init: (...args) => CoreStore.init(...args),
 };
+// The shared open store for `dir`, or null (step M): the search reads through it while sync runs.
+export function sharedStoreFor(dir) {
+  return sharedFor(dir)?.store ?? null;
+}
 // The hold's own acts (start, pause, resume, a session's start and end) take their turn like any request.
 export function exclusive(job) {
   return inTurn(job);
@@ -313,6 +317,48 @@ export function appShowCopy(dir, id) {
   });
 }
 
+// Step S4 (finding 1 of the hand check): what "open" on a search row needs. An own node gives its log name (the
+// window opens it with the same call as a click on [ operational ] or [ commons ]); any other node gives the read-only
+// copy view of a copy held here: a replicated copy as the core's check read it, or a log kept from a hall (kept only
+// when it checked: src/held-logs.js). Nothing is fetched, and the node's id goes no further than this function.
+// `appOpenFoundWith` reads through a store that is already open (the one of a check-in, lent by the session: step M4);
+// `appOpenFound` takes its turn and opens the folder itself, or uses the one shared with a running sync.
+export async function appOpenFoundWith(store, dir, id) {
+  if (typeof id !== 'string' || !NODE_ID.test(id)) return { ok: false, error: NOTHING_CHANGED };
+  const own = (await store.list()).find((n) => n.nodeId === id);
+  if (own !== undefined) return { ok: true, kind: 'own', name: own.name };
+  let blocks = null;
+  const keys = await store.replicated();
+  if (keys.includes(id) || keys.includes(logKeyFromNodeId(id))) {
+    const got = await store.readReceivedByNodeId(id).catch(() => ({ ok: false }));
+    if (got.ok === true) blocks = got.blocks;
+  }
+  if (blocks === null) blocks = readHeldLogs(dir).get(id) ?? null;
+  if (blocks === null || blocks[0]?.body?.type !== 'register') return { ok: false, error: NOTHING_CHANGED };
+  const log = blocks[0].body.log === 'commons' ? 'commons' : 'operational';
+  const view = nodeViewOf({ blocks, valid: true, nodeId: id, log, inLibrary: false, witnessWords: [] });
+  return view.ok ? { ok: true, kind: 'copy', node: cleanedView(view.node) } : { ok: false, error: NOTHING_CHANGED };
+}
+
+export function appOpenFound(dir, id) {
+  if (typeof id !== 'string' || !NODE_ID.test(id)) return Promise.resolve({ ok: false, error: NOTHING_CHANGED });
+  return inStoreTurn(dir, (store) => appOpenFoundWith(store, dir, id));
+}
+
+// Step M (M7): the node view of the copy in row `index` of the tab "replicated". The row's number is all the
+// window sends; the node id is found here and goes no further. A row with no copy yet, or a number that is no row,
+// changes nothing.
+export async function appShowReplicatedRow(dir, index) {
+  const found = await inStoreTurn(dir, async (store) => {
+    const keys = await store.replicated();
+    if (!isIndex(index, keys.length)) return null;
+    const got = await store.readReceived(keys[index]).catch(() => ({ ok: false }));
+    return got.ok === true && typeof got.nodeId === 'string' ? got.nodeId : null;
+  });
+  if (found === null) return { ok: false, error: NOTHING_CHANGED };
+  return appShowCopy(dir, found);
+}
+
 // C4 (F31): the description of a node id held here (an own node or a replicated copy), or null.
 export function appDescribeNode(dir, id) {
   if (typeof id !== 'string' || !NODE_ID.test(id)) return Promise.resolve({ ok: false, error: NOTHING_CHANGED });
@@ -522,7 +568,10 @@ export function appReplicatedView(dir) {
         index,
         shortKey: key.slice(0, 8),
         name: held ? plain(register.description) : null,
-        line: held ? plain(`${register.log ?? 'operational'} · ${register.node_type} · replicated`) : null,
+        // step M (M8): the line starts with the first 8 characters of the node id; the whole id is not sent
+        line: held
+          ? plain(`${got.nodeId.slice(0, 8)} · ${register.log ?? 'operational'} · ${register.node_type} · replicated`)
+          : null,
         held,
         inLibrary: held && inLibrary.has(got.nodeId),
       });

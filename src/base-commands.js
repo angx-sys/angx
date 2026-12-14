@@ -5,7 +5,7 @@ import { Room } from './room.js';
 import { PartnerLogs } from './partner-logs.js';
 import { CollectionRefusal, retireBase } from './collection.js';
 import { deriveBaseSigner } from './derivation.js';
-import { readBaseSettings, writeBaseSettings } from './base-settings.js';
+import { readBaseSettings, writeBaseSettings, readBasePort, writeBasePort } from './base-settings.js';
 import {
   DEFAULT_MAX_BYTES, DEFAULT_MAX_COPIES, folderBytes, readRoomLimits, setRoomLimits,
 } from './room-store.js';
@@ -103,6 +103,26 @@ export async function decideOnline({ base, given, io }) {
     } else if (!warned) warn();
   }
   return { online, bootstrap };
+}
+
+// Opens the room and keeps its port (step M4). An explicit `port` is used as given and a busy one fails as before
+// (EADDRINUSE). With none, the port kept from the last start is tried first; if it is busy the room takes a new free
+// port. Whatever port the room ends on is kept for the next start; a port that cannot be kept never stops the room.
+export async function startRoomKeepingPort(base, { port, ...options } = {}) {
+  const wanted = port === undefined || port === null ? readBasePort(base.dir) : port;
+  let room;
+  try {
+    room = await Room.start(base, { ...options, port: wanted ?? 0 });
+  } catch (e) {
+    const explicit = port !== undefined && port !== null;
+    if (e.code !== 'EADDRINUSE' || explicit || wanted === null) throw e;
+    room = await Room.start(base, { ...options, port: 0 });
+  }
+  try {
+    const got = room.address()?.port;
+    if (got !== readBasePort(base.dir)) writeBasePort(base.dir, got);
+  } catch { /* the port is not kept; the room goes on */ }
+  return room;
 }
 
 // Starts what going online means: the base keeps up with its partners' logs and serves its own three.

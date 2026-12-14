@@ -21,6 +21,27 @@ export function readBaseSettings(dir) {
   return { online: null, bootstrap: [] };
 }
 
+// base-port.json (step M4): the port the room listened on the last time, in the base's own folder, mode 0600,
+// never synced. A separate file, so base-settings.json keeps the shape it has. A missing or damaged file reads as none.
+export const BASE_PORT_FILE = 'base-port.json';
+const portFile = (dir) => path.join(dir, BASE_PORT_FILE);
+const isPort = (n) => Number.isInteger(n) && n >= 1 && n <= 65535;
+
+export function readBasePort(dir) {
+  try {
+    const parsed = JSON.parse(readFileSync(portFile(dir), 'utf8'));
+    if (parsed !== null && typeof parsed === 'object' && isPort(parsed.port)) return parsed.port;
+  } catch { /* missing or damaged: no port kept */ }
+  return null;
+}
+
+export function writeBasePort(dir, port) {
+  if (!isPort(port)) throw new Error('base port: the port must be a whole number from 1 to 65535');
+  const temporary = `${portFile(dir)}.${randomBytes(6).toString('hex')}.tmp`;
+  writeFileSync(temporary, `${JSON.stringify({ port })}\n`, { mode: 0o600, flag: 'wx' });
+  renameSync(temporary, portFile(dir));
+}
+
 // Keeps `online` and the bootstrap list (the list given now, else the one kept).
 export function writeBaseSettings(dir, { online, bootstrap }) {
   if (typeof online !== 'boolean' || !Array.isArray(bootstrap)) {

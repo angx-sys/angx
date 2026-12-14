@@ -83,6 +83,11 @@
       // the base view, the query screen and the line screens (step 17.3b.4 and 17.3b.5): fixed answers only
       // the search tab (step 17.5b)
       case 'run-search': return controller.runSearch();
+      // the room search of a check-in (step S3)
+      case 'run-room-search': return controller.runRoomSearch();
+      case 'room-log-any': return controller.roomChoose('log', 'any');
+      case 'room-log-operational': return controller.roomChoose('log', 'operational');
+      case 'room-log-commons': return controller.roomChoose('log', 'commons');
       case 'search-replicate': return controller.searchReplicate();
       case 'search-log-any': return controller.searchChoose('log', 'any');
       case 'search-log-operational': return controller.searchChoose('log', 'operational');
@@ -154,8 +159,8 @@
   // The buttons of a row of the room or of the tab "replicated": the row's number comes from the screen
   // logic's own ids.
   function pressRow(id) {
-    var m = new RegExp('^(room-open|room-replicate|replicated-library|replicated-stop|base-open|design-open-own'
-      + '|design-open-kept|search-open|design-save-own|signal-save-file)-([0-9]{1,4})$').exec(id);
+    var m = new RegExp('^(room-open|room-replicate|replicated-library|replicated-open|replicated-stop|base-open'
+      + '|design-open-own|design-open-kept|search-open|design-save-own|signal-save-file)-([0-9]{1,4})$').exec(id);
     if (m === null) return undefined;
     var n = Number(m[2]);
     switch (m[1]) {
@@ -168,6 +173,7 @@
       case 'room-open': return controller.roomOpen(n);
       case 'room-replicate': return controller.roomReplicate(n);
       case 'replicated-library': return controller.libraryReplicated(n);
+      case 'replicated-open': return controller.openReplicated(n);
       default: return controller.stopReplicating(n);
     }
   }
@@ -427,6 +433,126 @@
     return f.options.map(function (o) { return o.id + '\u0000' + o.label; }).join('\u0001');
   }
 
+  // H1: a menu the client draws, so a long option wraps and the whole text can be read. It is a button
+  // that opens a list of options with the roles of a list box. The native dropdown stays in the page, hidden, as
+  // the holder of the value (and of the field's class), so everything that reads or sets it keeps working.
+  // Keyboard: Arrow keys, Home, End, Enter, Space, Escape and a typed letter.
+  // `sync` brings it level with the field after each redraw.
+  function makeMenu(f, item, select, set) {
+    var wrap = make('div', 'menu');
+    var button = make('button', 'menubtn');
+    button.setAttribute('type', 'button');
+    button.setAttribute('aria-haspopup', 'listbox');
+    button.setAttribute('aria-expanded', 'false');
+    button.setAttribute('aria-label', f.label);
+    var list = make('ul', 'menulist');
+    list.setAttribute('role', 'listbox');
+    list.setAttribute('aria-label', f.label);
+    list.hidden = true;
+    var field = f;
+    var optKey = null;
+    var items = [];
+    var open = false;
+    var active = -1;
+
+    function count() { return field.options.length; }
+    // the id of an option's element, made from the field and the option's place (never read back from the element)
+    function itemId(i) { return f.id + '-option-' + i; }
+    function chosenIndex() {
+      for (var i = 0; i < count(); i++) if (field.options[i].id === select.value) return i;
+      return -1;
+    }
+    function mark() {
+      var chosen = chosenIndex();
+      items.forEach(function (li, i) {
+        li.setAttribute('aria-selected', i === chosen ? 'true' : 'false');
+        li.className = i === active ? 'active' : '';
+      });
+      var empty = chosen < 0;
+      button.textContent = empty ? (field.placeholder === null ? '' : field.placeholder) : field.options[chosen].label;
+      var bad = select.className.indexOf('bad') !== -1;
+      button.className = 'menubtn' + (empty ? ' empty' : '') + (bad ? ' bad' : '');
+      button.setAttribute('aria-activedescendant', open && active >= 0 ? itemId(active) : '');
+    }
+    function build() {
+      var key = optionsKey(field);
+      if (key === optKey) return;
+      optKey = key;
+      items = field.options.map(function (o, i) {
+        var li = make('li', '', o.label);
+        li.setAttribute('role', 'option');
+        li.setAttribute('id', itemId(i));
+        li.setAttribute('data-id', o.id);
+        // mousedown, not click: the button keeps the focus, so it does not close the list before the choice is made
+        li.addEventListener('mousedown', function (e) { e.preventDefault(); choose(i); });
+        return li;
+      });
+      list.replaceChildren.apply(list, items);
+    }
+    function setOpen(on) {
+      open = on;
+      list.hidden = !on;
+      button.setAttribute('aria-expanded', on ? 'true' : 'false');
+      if (on) active = Math.max(chosenIndex(), 0);
+      mark();
+    }
+    function choose(i) {
+      if (i < 0 || i >= count()) return;
+      select.value = field.options[i].id;
+      setOpen(false);
+      set(f.id, select.value);
+    }
+    function move(to) { if (count() > 0) { active = Math.max(0, Math.min(count() - 1, to)); mark(); } }
+
+    button.addEventListener('click', function () { setOpen(!open); });
+    button.addEventListener('blur', function () { if (open) setOpen(false); });
+    list.addEventListener('mousedown', function (e) { e.preventDefault(); });
+    button.addEventListener('keydown', function (e) {
+      var k = e.key;
+      if (k === 'ArrowDown' || k === 'ArrowUp') {
+        e.preventDefault();
+        if (!open) setOpen(true); else move(active + (k === 'ArrowDown' ? 1 : -1));
+      } else if (k === 'Home' || k === 'End') {
+        e.preventDefault();
+        if (!open) setOpen(true);
+        move(k === 'Home' ? 0 : count() - 1);
+      } else if (k === 'Enter' || k === ' ') {
+        e.preventDefault();
+        if (open) choose(active); else setOpen(true);
+      } else if (k === 'Escape') {
+        if (open) { e.preventDefault(); setOpen(false); }
+      } else if (typeof k === 'string' && k.length === 1) {
+        var from = open ? active : chosenIndex();
+        for (var step = 1; step <= count(); step++) {
+          var at = (from + step) % count();
+          if (field.options[at].label.charAt(0).toLowerCase() === k.toLowerCase()) {
+            if (!open) setOpen(true);
+            move(at);
+            break;
+          }
+        }
+      }
+    });
+
+    select.hidden = true;
+    select.setAttribute('tabindex', '-1');
+    select.setAttribute('aria-hidden', 'true');
+    wrap.append(select, button, list);
+    build();
+    mark();
+    return {
+      el: wrap,
+      sync: function (nextField, nextItem) {
+        field = nextField;
+        build();
+        button.disabled = nextItem.sending;
+        if (open && (active >= count() || nextItem.sending)) setOpen(false);
+        mark();
+      },
+      disable: function (off) { button.disabled = off; },
+    };
+  }
+
   function drawFieldControl(f, item, refs) {
     var set = setterFor(item);
     if (f.kind === 'select') {
@@ -438,7 +564,9 @@
       select.disabled = item.sending;
       select.addEventListener('change', function () { set(f.id, select.value); });
       refs.control = select;
-      return select;
+      refs.menu = makeMenu(f, item, select, set);
+      refs.menu.disable(item.sending);
+      return refs.menu.el;
     }
     if (f.kind === 'choice') {
       var group = make('div', 'cards');
@@ -712,6 +840,7 @@
         }
         if (refs.control.value !== f.value) refs.control.value = f.value;
         refs.control.disabled = item.sending;
+        if (refs.menu) refs.menu.sync(f, item);
         if (f.kind === 'text' && f.placeholder !== null) refs.control.setAttribute('placeholder', f.placeholder);
         if (refs.shape) {
           refs.shape.value = selectedShape(f);
@@ -846,6 +975,7 @@
         select.addEventListener('change', function () {
           if (item.setter === 'base') controller.setBaseField(f.id, select.value);
           else if (item.setter === 'search') controller.setSearchField(f.id, select.value);
+          else if (item.setter === 'room') controller.setRoomField(f.id, select.value);
           else if (item.setter === 'design') controller.setDesignField(f.id, select.value);
           else controller.setSessionField(f.id, select.value);
           if (note !== null) { note.textContent = chosenLabel(); note.hidden = note.text === ''; }
@@ -890,6 +1020,7 @@
         }
         if (item.setter === 'replicate') controller.setReplicateId(value);
         else if (item.setter === 'search') controller.setSearchField(f.id, value);
+        else if (item.setter === 'room') controller.setRoomField(f.id, value);
         else if (item.setter === 'base') controller.setBaseField(f.id, value);
         else if (item.setter === 'design') controller.setDesignField(f.id, value);
         else controller.setSessionField(f.id, value);
@@ -1095,7 +1226,10 @@
       var value = make('span', 'kvv', typeof r.digits === 'string' ? '' : r.value);
       // the room's code: its digits in the large type, the rest of the value after them
       if (typeof r.digits === 'string') {
-        value.append(make('span', 'codedigits', r.digits), make('span', 'codeafter', r.value.slice(r.digits.length)));
+        var digitsSpan = make('span', 'codedigits', r.digits);
+        var afterSpan = make('span', 'codeafter', r.value.slice(r.digits.length));
+        value.append(digitsSpan, afterSpan);
+        drawnCode = { digits: digitsSpan, after: afterSpan };
       }
       // C2 (F17): a row can hold one button, the node it names (opens it) or a copy button after its text
       var act = r.link || r.copy;
@@ -1201,7 +1335,8 @@
     //. They are two separate buttons in one group, with the gap that "register" and "cancel" have.
     var actions = make('span', 'actions');
     [
-      p.libraryAction, p.copyIdAction, p.witnessAction, p.roomWitnessAction, p.checkinAction, p.action,
+      p.libraryAction, p.copyIdAction, p.witnessAction, p.roomWitnessAction, p.searchReplicateAction, p.checkinAction,
+      p.action,
     ].forEach(function (a) {
       if (!a) return;
       var el = make('button', '', a.label);
@@ -1300,7 +1435,88 @@
     errorLine.hidden = line === null;
   }
 
+  // Step M1: the room tab is read again every second. A read that changes nothing but the code row (its
+  // digits and its countdown) changes only the text of those two spans, so a selection made in the address row
+  // stays; any other change draws the screen again as before. `lastRoomDraw` is { key, digits, after } of the last
+  // full draw of a room tab that had a code row, where `key` is the whole view with the code row's text taken out.
+  // This text of the last room tab is the one copy of a view kept, to see what changed (otherwise hold).
+  var lastRoomDraw = null;
+  var drawnCode = null; // the two spans drawFields made last for a code row
+  function codeRowOf(view) {
+    if (view.panel.id !== 'base-room') return null;
+    for (var i = 0; i < view.panel.items.length; i++) {
+      var item = view.panel.items[i];
+      if (item.kind !== 'fields') continue;
+      for (var j = 0; j < item.rows.length; j++) {
+        if (typeof item.rows[j].digits === 'string') return { item: item, at: j };
+      }
+    }
+    return null;
+  }
+  function roomKey(view, found) {
+    var row = found.item.rows[found.at];
+    var saved = { digits: row.digits, value: row.value };
+    row.digits = '';
+    row.value = '';
+    var key = JSON.stringify(view);
+    row.digits = saved.digits;
+    row.value = saved.value;
+    return key;
+  }
+
+  // Step S4 (finding 2 of the hand check): a check-in screen is read again every second, and a search screen is
+  // drawn again after each press; a person typing in a box there lost the focus (and keystrokes) at each redraw. On
+  // these two screens only: a view that is the same as the one drawn last is not drawn again, and a view that changed
+  // is drawn as before and then gives the focus, and the caret or selection, back to the same box. The text of the
+  // last such view is the one more copy kept (as for the room code, step M1); no screen with a seed is among them.
+  var KEEP_FOCUS = { session: true, search: true };
+  var lastKeptDraw = null;
+  var BOXES = 'input, textarea, select';
+  function focusedBox() {
+    var active = document.activeElement;
+    if (!active || typeof panel.querySelectorAll !== 'function') return null;
+    var boxes = Array.prototype.slice.call(panel.querySelectorAll(BOXES));
+    var at = boxes.indexOf(active);
+    if (at === -1) return null;
+    var saved = { at: at, label: active.getAttribute('aria-label'), start: null, end: null };
+    try {
+      saved.start = active.selectionStart;
+      saved.end = active.selectionEnd;
+    } catch (e) { /* a box with no caret */ }
+    return saved;
+  }
+  function giveFocusBack(saved) {
+    var boxes = Array.prototype.slice.call(panel.querySelectorAll(BOXES));
+    var box = boxes[saved.at];
+    if (!box || box.getAttribute('aria-label') !== saved.label || typeof box.focus !== 'function') return;
+    box.focus();
+    if (saved.start !== null && typeof box.setSelectionRange === 'function') {
+      try { box.setSelectionRange(saved.start, saved.end); } catch (e) { /* a box with no caret */ }
+    }
+  }
+
   function render(view) {
+    var keep = KEEP_FOCUS[view.panel.id] === true;
+    var keptKey = keep ? JSON.stringify(view) : null;
+    if (keptKey !== null && keptKey === lastKeptDraw) return;
+    var focused = keep ? focusedBox() : null;
+    lastKeptDraw = null;
+    drawView(view);
+    if (focused !== null) giveFocusBack(focused);
+    lastKeptDraw = keptKey;
+  }
+
+  function drawView(view) {
+    var codeRow = codeRowOf(view);
+    var key = codeRow === null ? null : roomKey(view, codeRow);
+    if (key !== null && lastRoomDraw !== null && lastRoomDraw.key === key) {
+      var row = codeRow.item.rows[codeRow.at];
+      lastRoomDraw.digits.textContent = row.digits;
+      lastRoomDraw.after.textContent = row.value.slice(row.digits.length);
+      return;
+    }
+    lastRoomDraw = null;
+    drawnCode = null;
     // A base screen has larger type (step 17.4.4); every other screen is drawn as it was
     var isBaseScreen = view.panel.id.indexOf('base-') === 0 && view.panel.id !== 'base-open' && view.tabs;
     // the seed screen has its own class so that a short window (the base's 800 x 480 screen) can tighten it (17.6)
@@ -1347,6 +1563,9 @@
     }
     drawBar(view.bar);
     showError(view.error, view.note);
+    if (key !== null && drawnCode !== null) {
+      lastRoomDraw = { key: key, digits: drawnCode.digits, after: drawnCode.after };
+    }
   }
 
   // Copies text for the steward from a button press and says whether it worked. A short-lived hidden field is selected

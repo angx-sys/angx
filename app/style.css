@@ -332,3 +332,13 @@ main.basemode .buttons + .grey { margin-top: 25px; }
 .sfnote { margin-top: 3px; color: var(--text-dim); font-size: 12px; }
 .sfield .rfhead .slabel { margin-bottom: 0; }
 .srow { display: flex; align-items: baseline; gap: 6px; margin: 0 0 6px; padding: 5px 12px; max-width: 900px; background: var(--bg-row); border: 1px solid var(--border); }
+/* H1: the menus the client draws for the type fields: the button and the options wrap, so the whole text can be read */
+.menu { position: relative; }
+.menubtn { display: block; width: 100%; box-sizing: border-box; margin: 0; padding: 6px 10px; text-align: left; white-space: normal; overflow-wrap: anywhere; background: var(--bg-panel); color: var(--text); border: 1px solid var(--border-mid); font: inherit; letter-spacing: 0; }
+.menubtn.empty { color: var(--text-faint); }
+.menubtn.bad { border-color: var(--red); }
+.menubtn::after { content: ' \25BE'; color: var(--text-dim); }
+.menulist { position: absolute; z-index: 5; left: 0; right: 0; margin: 2px 0 0; padding: 0; list-style: none; max-height: 280px; overflow-y: auto; background: var(--bg-panel); border: 1px solid var(--amber-dim); }
+.menulist li { padding: 6px 10px; white-space: normal; overflow-wrap: anywhere; cursor: pointer; color: var(--text); }
+.menulist li[aria-selected="true"] { color: var(--amber); }
+.menulist li.active, .menulist li:hover { background: rgba(200, 146, 42, 0.14); }

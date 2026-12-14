@@ -37,13 +37,35 @@ function cleaned(value) {
   return value;
 }
 
+// Step S3 (user 2026-12-14): the filter of a room search is words, a type and a log, and nothing else. Anything
+// else matches nothing.
+const SEARCH_LOGS = ['any', 'operational', 'commons'];
+const MAX_WORDS = 2000;
+const holds = (text, words) => typeof text === 'string' && words.every((w) => text.toLowerCase().includes(w));
+
+function matchesRoomFilter(r, filter) {
+  const words = filter.text.toLowerCase().split(/\s+/).filter(Boolean);
+  if (filter.log !== 'any' && (r.register.log ?? 'operational') !== filter.log) return false;
+  if (filter.type !== 'any' && r.register.node_type !== filter.type) return false;
+  return words.length === 0 || holds(r.register.description, words) || holds(r.register.location, words);
+}
+
+const validFilter = (f) => f !== null && typeof f === 'object' && typeof f.text === 'string'
+  && f.text.length <= MAX_WORDS && SEARCH_LOGS.includes(f.log) && typeof f.type === 'string'
+  && (f.type === 'any' || /^[a-z]{1,40}$/.test(f.type));
+
 export function createRoomBrowser({ store, dir, conn }) {
+  // the rows of the last list, as the base sent them and as `list` numbered them; a search reads only these
+  let last = null;
   return {
+    // The store of the check-in, open while it lasts: the client's search reads through it (step M).
+    store,
     // { ok: true, rows: [{ id, name, line }] } or { ok: false, sentence }
     async list() {
       try {
         const rows = await conn.roomList();
         const mine = new Set((await store.list()).map((n) => n.nodeId)); // C4 (F27)
+        last = { rows, mine };
         // the name of the base as this device holds it (kept at an earlier check-in), else the first 8 characters of
         // its Base ID
         let baseName = baseNameOf(dir, conn.slip.body.base_id);
@@ -70,6 +92,23 @@ export function createRoomBrowser({ store, dir, conn }) {
       } catch (e) {
         return refusal(e);
       }
+    },
+    // Step S3: the rows of the last list that pass the filter, each with `at`, its place in the whole list.
+    // It asks the base nothing. `null` when no list was read yet; a filter that is not valid gives no rows.
+    async search(filter) {
+      if (last === null) return null;
+      if (!validFilter(filter)) return { ok: true, rows: [] };
+      const rows = [];
+      last.rows.forEach((r, at) => {
+        if (!matchesRoomFilter(r, filter)) return;
+        rows.push({
+          at,
+          name: plain(typeof r.register.description === 'string' ? r.register.description : r.id.slice(0, 8)),
+          line: plain(ROW_LINE(r.register, r.inHall)),
+          own: last.mine.has(r.id),
+        });
+      });
+      return { ok: true, rows };
     },
     // { ok: true, node } (the node view of src/node-view.js) or { ok: false, sentence }
     async open(id) {

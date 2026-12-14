@@ -4,7 +4,6 @@ import path from 'node:path';
 import { Store, POINTER_SENTENCES } from './store.js';
 import { Base, LOGS_NOT_HERE } from './base.js';
 import { seedsMatch } from './crypto.js';
-import { Room } from './room.js';
 import { checkIn, logsToLeave } from './checkin.js';
 import { RoomError } from './room-wire.js';
 import { witnessAct } from './witness-act.js';
@@ -13,6 +12,7 @@ import { createRoomBrowser } from './room-browse.js';
 import { lineCommand, handOverJoined } from './line-commands.js';
 import {
   baseLimits, baseHall, baseRetire, decideOnline, startOnline, roomNotices, ROOM_SEES, ONLINE_NOTE, ONLINE_STOPPED,
+  startRoomKeepingPort,
 } from './base-commands.js';
 import { SENTENCES as WITNESS_SENTENCES } from './witness-proof.js';
 import { readSlips, addSlip, forgetSlips, SlipsFileError } from './slips-file.js';
@@ -45,7 +45,8 @@ import {
   BASE_FORM_KEYS, BASE_REQUIRED_SENTENCE, baseTooLong, SEED_REFUSAL, looksLikeSeed,
 } from './base-setup.js';
 import {
-  QUERY_HELP, QUERY_NOTHING, parseQuery, queryNodes, queryReplicated, queryRowLines, walkLines, answerLines, plain,
+  QUERY_HELP, QUERY_NOTHING, parseQuery, queryNodes, queryOwn, queryReplicated, queryRowLines, walkLines,
+  answerLines, plain,
 } from './query.js';
 
 // The user's sentences for a log missing from a series. `name` is the missing log, for example op/2.
@@ -172,6 +173,18 @@ async function showSeedScreen(io, seedHex, identity, clientType) {
 
 // Open an existing data folder, or say to run init. Never creates anything.
 async function openStore(dir, io) {
+  // Step M: the client's search hands in the store the app already holds open (sync's, or a check-in's). It is
+  // used as it is, and `close` leaves it open; the data folder is not opened a second time.
+  if (io.useStore !== undefined && io.useStore !== null) {
+    const held = io.useStore;
+    return new Proxy(held, {
+      get(target, key) {
+        if (key === 'close') return async () => {};
+        const value = target[key];
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+  }
   try {
     return await Store.open(dir);
   } catch (e) {
@@ -1087,10 +1100,13 @@ async function queryCommand(dir, args, io) {
     const reader = createReader();
     const now = Date.now();
     const names = namesOf(view);
-    // the replicated nodes come after the reached ones (user decision 1 A, 17.3b.1)
+    // own nodes first, whether or not a hall reaches them (step S1); then the replicated ones; then the nodes
+    // of the reached halls (group order own, replicated, halls: reviewer, rule 38, replacing "after the reached ones")
+    const ownIds = new Set(view.ownIds);
     const rows = [
-      ...queryNodes(view.held, 'self', parsed.filters, { reader }),
+      ...queryOwn(view.held, 'self', ownIds, parsed.filters, { reader }),
       ...queryReplicated(view.held, 'self', view.replicated, parsed.filters, { reader }),
+      ...queryNodes(view.held, 'self', parsed.filters, { reader }).filter((row) => !ownIds.has(row.id)),
     ];
     // step 17.5b (decision 1): the client may give the bases that answered in its latest refresh pass
     // (`io.answering`); the command line gives none, so it says only how long since each base was heard from (Q13)
@@ -1104,6 +1120,7 @@ async function queryCommand(dir, args, io) {
       io.onRows(rows.map((row) => ({
         id: row.id, name: plain(row.facts.name ?? row.id.slice(0, 8)), lines: queryRowLines(row, names),
         own: own.has(row.id), listed: view.replicatedIds.has(row.id),
+        group: own.has(row.id) ? 'own' : (row.replicated === true ? 'replicated' : 'halls'),
       })), bases);
     }
     if (bases.length > 0) out.push('', ...bases);
@@ -2255,8 +2272,9 @@ async function baseRoom(dir, args, io) {
   }
   let room;
   try {
-    room = await Room.start(base, {
-      port, ...(host === undefined ? {} : { host }), ...(typeof io.now === 'function' ? { now: io.now } : {}),
+    room = await startRoomKeepingPort(base, {
+      ...('port' in given ? { port } : {}), ...(host === undefined ? {} : { host }),
+      ...(typeof io.now === 'function' ? { now: io.now } : {}),
     });
   } catch (e) {
     await base.close();
@@ -2432,7 +2450,7 @@ async function checkinCommand(dir, args, io) {
       try {
         await Promise.race([io.ask(''), conn.closed]);
       } finally {
-        if (io.room !== undefined) io.room.withdraw();
+        if (io.room !== undefined) await io.room.withdraw();
       }
     }
     io.out(`${NOT_CHECKED_IN}\n`);

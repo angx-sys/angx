@@ -14,7 +14,7 @@ import {
 // The help text of `angx query`: the sentences the user approved line by line (HQ1 to HQ10, 2026-11-21). A
 // wrong use of the command prints it too, on the error stream, and nothing else.
 export const QUERY_HELP = [
-  'Search the nodes your places reach, by what their logs say.',
+  'Search own nodes, replicated nodes and nodes in reached halls, by what their logs say.',
   '',
   '--log operational or commons: only nodes of that log.',
   '--type TYPE: only nodes of that type, such as water or tools.',
@@ -24,9 +24,9 @@ export const QUERY_HELP = [
   '--witnessed or --not-witnessed: only nodes with, or without, a "real" that counts for you.',
   '--cites ID: only nodes with a signal that cites that signal.',
   '--built-from WORDS: only nodes that say they were built from these words.',
-  '--text WORDS: only nodes with a signal whose text holds these words.',
+  '--text WORDS: only nodes whose description or a signal holds these words.',
   '',
-  'It reads only the copies you hold, from your places. Nothing is sent.',
+  'It reads only the copies held on this device. Nothing is sent.',
 ].join('\n');
 export const QUERY_NOTHING = 'Nothing found.';
 
@@ -96,14 +96,18 @@ export function matchesFilters(facts, filters, answer) {
   const witnessed = answer.shown.witnesses.length > 0;
   if (filters.witnessed === true && !witnessed) return false;
   if (filters.notWitnessed === true && witnessed) return false;
-  const bySignal = ['signalType', 'since', 'until', 'text'].some((k) => filters[k] !== undefined);
+  // step S1: the text may be in the node's description; then the text is met, and only the other signal filters
+  // are asked of a signal. Otherwise one signal must hold the text, as before.
+  const textInName = filters.text !== undefined && holdsWords(facts.name, filters.text);
+  const textInSignal = filters.text !== undefined && !textInName;
+  const bySignal = ['signalType', 'since', 'until'].some((k) => filters[k] !== undefined) || textInSignal;
   if (bySignal) {
     const ok = facts.signals.some((s) => {
       if (filters.signalType !== undefined && s.signal_type !== filters.signalType) return false;
       const at = Date.parse(s.ts);
       if (filters.since !== undefined && !(at >= filters.since)) return false;
       if (filters.until !== undefined && !(at < filters.until + 24 * 3600 * 1000)) return false;
-      if (filters.text !== undefined && !holdsWords(s.message, filters.text)) return false;
+      if (textInSignal && !holdsWords(s.message, filters.text)) return false;
       return true;
     });
     if (!ok) return false;
@@ -125,9 +129,25 @@ export function queryNodes(held, steward, filters, options = {}) {
   return rows.sort((a, b) => a.answer.steps - b.answer.steps || (a.id < b.id ? -1 : 1));
 }
 
+// The steward's own nodes that pass the same filters (step S1, user 2026-12-14): listed whether or not a
+// hall reaches them, first, each asked about as it is (a node no hall holds is "not reached"). `ownIds` is a Set of the
+// node ids of this steward's own nodes; `held.nodes` holds their logs.
+export function queryOwn(held, steward, ownIds, filters, options = {}) {
+  const rows = [];
+  for (const blocks of held.nodes ?? []) {
+    const id = blocks[0]?.body?.node_id;
+    if (typeof id !== 'string' || !ownIds.has(id)) continue;
+    const answer = answerNode(held, steward, id, options);
+    const facts = nodeFacts(blocks);
+    if (matchesFilters(facts, filters, answer)) rows.push({ id, facts, answer, own: true });
+  }
+  return rows.sort((a, b) => (a.id < b.id ? -1 : 1));
+}
+
 // The replicated nodes that pass the same filters (step 17.3b.1 S3, user decision 1 A of 2026-11-29): listed
-// after the reached ones, by id. `replicated` is a Map of node id -> blocks that the model was never given, so
-// each is asked about as a node no hall holds: not reached, and no word that counts.
+// by id (since step S1: after the own nodes, before the reached ones). `replicated` is a Map of node id ->
+// blocks that the model was never given, so each is asked about as a node no hall holds: not reached, and no word
+// that counts.
 export function queryReplicated(held, steward, replicated, filters, options = {}) {
   const rows = [];
   for (const [id, blocks] of replicated) {
@@ -193,7 +213,8 @@ export function walkLines(walk, { answering, nameOfBase }) {
 export function queryRowLines(row, names) {
   const f = row.facts;
   // row 1 of the decision message of 2026-11-29 (17.3b.1): the word "replicated", last, on a replicated node
-  const mark = row.replicated === true || names.replicatedIds?.has(row.id) ? 'replicated' : null;
+  const isReplicated = row.replicated === true || names.replicatedIds?.has(row.id);
+  const mark = row.own === true ? 'own' : (isReplicated ? 'replicated' : null);
   const parts = [f.log, f.nodeType, f.location, mark].filter((p) => p !== null && p !== undefined).map(plain);
   const head = `${plain(f.name ?? row.id.slice(0, 8))}  ${row.id.slice(0, 8)}  ${parts.join(' · ')}`;
   const lines = answerLines(row.answer, names, f.log ?? null);

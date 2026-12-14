@@ -103,11 +103,20 @@ export function createSession({ run, args, answers = [], reason, settleMs = 5000
   // step 17.3b.2: the check-in command offers the room's browser here while the check-in lasts and takes it back
   // when it ends. Only a window has this; nothing of it is kept after.
   let browser = null;
+  // Step M4: the jobs that read through the check-in's store (the client's search). The command waits for them
+  // in `withdraw` before it closes the store, so the store is never closed under a search.
+  const leases = new Set();
   const io = {
     out: put,
     err: put,
     isTerminal: false,
-    room: { offer: (b) => { browser = b; }, withdraw: () => { browser = null; } },
+    room: {
+      offer: (b) => { browser = b; },
+      withdraw: async () => {
+        browser = null;
+        await Promise.allSettled([...leases]);
+      },
+    },
     inputEnded: () => ended,
     ask(prompt) {
       const asked = String(prompt);
@@ -172,6 +181,19 @@ export function createSession({ run, args, answers = [], reason, settleMs = 5000
     state,
     // The browser of the room the command offered, or null (step 17.3b.2).
     browser: () => browser,
+    // Runs `job(store)` through the store of the check-in while it is offered, and answers { used: true, result }; with
+    // no check-in store offered it runs nothing and answers { used: false } (step M4).
+    async withStore(job) {
+      const offered = browser;
+      if (offered === null || offered.store === undefined) return { used: false };
+      const running = Promise.resolve().then(() => job(offered.store));
+      leases.add(running);
+      try {
+        return { used: true, result: await running };
+      } finally {
+        leases.delete(running);
+      }
+    },
     // Gives the state when a question waits or the command has ended, or at the time limit, whichever is first.
     settle() {
       return new Promise((resolve) => {

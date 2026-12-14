@@ -6,7 +6,8 @@ import {
   appCheckSignalField, appListSuccessorChoices, appPostSignal, appExportBackup, appImportBackup, plainCoreSentence,
   appLibraryView, appLibrarySetOn, appLibrarySetNode, appPlacesView, appNodeId,
   appReplicatedView, appReplicateNode, appStopReplicating, appSetLibraryReplicated, appRefreshReplicated,
-  appBases, appBaseView, appShowCopy, appDescribeNode,
+  appBases, appBaseView, appShowCopy, appShowReplicatedRow, appDescribeNode, sharedStoreFor, exclusive,
+  appOpenFound, appOpenFoundWith,
 } from './service.js';
 import {
   appDesignsView, appSaveDesign, appPointer, appSaveDesignFile, appSaveOwnDesignFile, appSaveOwnSignalFile,
@@ -100,6 +101,7 @@ const typed = (v) => typeof v === 'string' && v.length <= MAX_TYPED;
 // file (make a new one or send a signed one) and the reason; a file or a folder is the one chosen in a native box
 // (`files`, held in the main process), never anything the window typed.
 const LINE_KINDS = ['propose', 'cosign', 'accept', 'withdraw', 'cut'];
+const SEARCH_GROUPS = ['own', 'replicated', 'halls']; // step S1: the groups of the search results
 const REASON_LIMIT = 120;
 const MADE_FILE = { propose: 'proposal.json', accept: 'acceptance.json' };
 
@@ -191,7 +193,8 @@ export function createHandlers({
     appCheckSignalField, appListSuccessorChoices, appPostSignal, appExportBackup, appImportBackup,
     appLibraryView, appLibrarySetOn, appLibrarySetNode, appPlacesView, appNodeId,
     appReplicatedView, appReplicateNode, appStopReplicating, appSetLibraryReplicated, appRefreshReplicated,
-    appBases, appBaseView, appShowCopy, appDescribeNode,
+    appBases, appBaseView, appShowCopy, appShowReplicatedRow, appDescribeNode, appOpenFound,
+    appOpenFoundWith,
     appDesignsView, appSaveDesign, appPointer, appSaveDesignFile, appSaveOwnDesignFile, appSaveOwnSignalFile,
   },
   // Where a refresh of the replicated nodes goes (step 17.3b.3, user decision 1 A): no network unless one is given.
@@ -221,6 +224,22 @@ export function createHandlers({
       out.push(`Error: ${DATA_FOLDER_UNUSABLE}\n`);
       return 1;
     }
+  }
+  // The search reads through the store the app already holds open and never opens the data folder itself (step M,
+  // finding M9): the open check-in's store while one lasts, else the shared store of a running sync, else (nothing is
+  // open) the command opens the folder as before. Nothing is stopped and nothing is refused for the search.
+  // Step M4: the check-in's store is read as a lease the check-in waits for before it closes the store, and the
+  // shared store of sync is looked up inside the search's own turn, so a stop of sync asked before it cannot leave it
+  // on a closed store; with neither open the command opens the folder inside the turn.
+  async function runSearch(folder, args, out, extra = {}) {
+    if (session !== null && session.state().running) {
+      const leased = await session.withStore((store) => runQuiet(args, out, { ...extra, useStore: store }));
+      if (leased.used) return leased.result;
+    }
+    return exclusive(() => {
+      const shared = sharedStoreFor(folder);
+      return runQuiet(args, out, shared === null ? extra : { ...extra, useStore: shared });
+    });
   }
   // The file or folder the steward chose for a line flow (step 17.3b.5): held here, never sent to the window.
   // `saveFolder` waits for the answer to "Save the file in this folder?" (`saveConfirmed`); `file` is the file opened.
@@ -584,8 +603,13 @@ export function createHandlers({
     // or replicates it, always by the
     // row's number. The node ids of the rows stay here, in the main process.
     'angx:room': async (action, index) => {
-      if (action !== 'list' && action !== 'open' && action !== 'replicate' && action !== 'witness-target') {
-        return { ...REFUSED };
+      if (!['list', 'open', 'replicate', 'witness-target', 'search'].includes(action)) return { ...REFUSED };
+      // step S3: `search` is the one word whose second argument is the filter of the boxes, not a row number
+      if (action === 'search') {
+        const f = index;
+        const isObject = f !== null && typeof f === 'object' && !Array.isArray(f);
+        if (!isObject || !typed(f.text) || !['any', 'operational', 'commons'].includes(f.log) || !typed(f.type)
+          || (f.type !== 'any' && !/^[a-z]{1,40}$/.test(f.type))) return { ...REFUSED };
       }
       const browser = session !== null && session.state().running ? session.browser() : null;
       if (browser === null) {
@@ -608,6 +632,18 @@ export function createHandlers({
         if (typeof got.baseName === 'string') reply.baseName = got.baseName;
         if (got.baseNamed === false) reply.baseNamed = false;
         return reply;
+      }
+      if (action === 'search') {
+        // the rows that match the words, the type and the log, from the list already read; each keeps its number in
+        // the whole list, so open, replicate and witness name the same node as before; no id leaves
+        const found = await browser.search({ text: index.text, type: index.type, log: index.log });
+        if (found === null || found.ok !== true) return { ok: false, error: NOTHING_CHANGED };
+        return {
+          ok: true, offered: true,
+          rows: found.rows.map((r) => ({
+            index: r.at, name: r.name, line: r.line, ...(r.own === true ? { own: true } : {}),
+          })),
+        };
       }
       if (!Number.isInteger(index) || index < 0 || index >= roomIds.length) {
         return { ok: false, error: NOTHING_CHANGED };
@@ -666,7 +702,7 @@ export function createHandlers({
     // The tab "replicated" (step 17.3b.3): one channel, a fixed set of words. The only way the window reaches the
     // network is `refresh`, and only because the steward pressed it (user decision 1 A).
     'angx:replicated': async (action, first, second) => {
-      if (!['view', 'replicate', 'stop', 'library', 'refresh', 'open-copy', 'describe'].includes(action)) {
+      if (!['view', 'replicate', 'stop', 'library', 'refresh', 'open-copy', 'open-row', 'describe'].includes(action)) {
         return { ...REFUSED };
       }
       const { folder, refusal } = workFolder();
@@ -675,6 +711,7 @@ export function createHandlers({
         case 'view': return service.appReplicatedView(folder);
         // C4: a copy held here opens read-only (F17); the description of a node id held here (F31)
         case 'open-copy': return service.appShowCopy(folder, first);
+        case 'open-row': return service.appShowReplicatedRow(folder, first); // step M (M7): by the row's number
         case 'describe': return service.appDescribeNode(folder, first);
         case 'replicate': return service.appReplicateNode(folder, typeof first === 'string' ? first : undefined);
         case 'stop': return service.appStopReplicating(folder, first);
@@ -880,11 +917,17 @@ export function createHandlers({
           if (done.ok === true) row.listed = true;
           return done.ok === true ? { ok: true } : cleanReply(done);
         }
-        const shown = [];
-        const code = await runQuiet(['--data', folder, 'show', 'node', row.id], shown);
-        const lines = shown.join('').replace(/\n$/, '').split('\n').map(shortIds);
-        if (code !== 0) return { ok: false, error: plainCoreSentence(lines[0].replace(/^Error: /, '')) };
-        return { ok: true, name: row.name, lines, replicable: allowed };
+        // step S4: an own node gives its log name, any other the read-only copy view; never the plain text of
+        // `show node`, and never the node's id
+        let got = null;
+        if (session !== null && session.state().running) {
+          const leased = await session.withStore((store) => service.appOpenFoundWith(store, folder, row.id));
+          if (leased.used) got = leased.result;
+        }
+        if (got === null) got = await service.appOpenFound(folder, row.id);
+        if (got.ok !== true) return cleanReply(got);
+        return got.kind === 'own' ? { ok: true, kind: 'own', name: got.name }
+          : { ok: true, kind: 'copy', node: got.node, replicable: allowed };
       }
       const isObject = fields !== null && typeof fields === 'object' && !Array.isArray(fields);
       const get = (k) => (isObject && Object.hasOwn(fields, k) ? fields[k] : undefined);
@@ -899,7 +942,7 @@ export function createHandlers({
       if (witnessed !== 'any') args.push(witnessed === 'witnessed' ? '--witnessed' : '--not-witnessed');
       const out = [];
       let told = null;
-      const code = await runQuiet(args, out, {
+      const code = await runSearch(folder, args, out, {
         answering: answeredBases(folder), onRows: (rows, bases) => { told = { rows, bases }; },
       });
       if (code !== 0 || told === null) {
@@ -910,7 +953,10 @@ export function createHandlers({
       const places = await service.appBases(folder);
       return {
         ok: true,
-        rows: told.rows.map((r, index) => ({ index, lines: r.lines.map(shortIds) })),
+        // step S1: a row's group (own, replicated or halls) is passed on, and nothing else but its number
+        rows: told.rows.map((r, index) => ({
+          index, lines: r.lines.map(shortIds), ...(SEARCH_GROUPS.includes(r.group) ? { group: r.group } : {}),
+        })),
         bases: told.bases.map(shortIds),
         places: places.ok === true && places.bases.length > 0,
       };

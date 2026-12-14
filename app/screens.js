@@ -872,6 +872,10 @@
         !identityDamaged(state.status)),
       items: items,
     };
+    // S4: a node opened from the search that is not on the list to replicate yet keeps its button "replicate"
+    if (state.node.fromSearch === true && state.node.searchReplicable === true) {
+      panel.searchReplicateAction = button('search-replicate', 'replicate', !(state.search && state.search.busy));
+    }
     // C4 (F28): a node of the room, while checked in, can be witnessed from here (not the steward's own node)
     if (state.node.inCheckIn === true) {
       panel.roomWitnessAction = button('room-witness', 'witness', state.node.own !== true);
@@ -1399,6 +1403,7 @@
       items.push(buttons(
         button('refresh-places', 'refresh', state.refreshing !== true),
       ));
+      if (state.refreshing === true) items.push(text(REFRESHING, 'grey')); // M5
       items.push(text(REPLICATED_NETWORK, 'grey'));
     }
     items.push({ kind: 'section', text: 'SLIPS', button: button('forget-slips', 'forget', p.slips.length > 0) });
@@ -1470,10 +1475,14 @@
   // one box, a type dropdown, two rows of choices, "search", then one row for each node found with "open".
   // It reads only the copies held; the last line says so. A row opens the node view, which offers "replicate"
   // only for a node the steward does not own and does not replicate already.
-  var SEARCH_HELP_FIRST = 'Search the nodes your places reach, by what their logs say.';
-  var SEARCH_HELP_LAST = 'It reads only the copies you hold, from your places. Nothing is sent.';
+  var SEARCH_HELP_FIRST = 'Search own nodes, replicated nodes and nodes in reached halls, by what their logs say.';
+  var SEARCH_HELP_LAST = 'It reads only the copies held on this device. Nothing is sent.';
+  // R1
+  var ROOM_HELP_FIRST = 'Search the copies left in this room, by description or ' + 'location.';
+  var ROOM_HELP_LAST = 'It reads only the list this base already sent. Nothing more is asked.'; // R2
+  var SEARCH_GROUPS = ['own', 'replicated', 'halls']; // step S1: the headings of the groups of results
   var SEARCH_NOTHING = 'Nothing found.';
-  var SEARCH_NO_PLACES = 'You have no places yet, so only the nodes you replicate are searched.';
+  var SEARCH_NO_PLACES = 'No places yet, so only own and replicated nodes are searched.';
   var SEARCH_REPLICATED = 'This node is on your list to replicate. It is copied while sync is running.';
   var SEARCH_LOGS = ['any', 'operational', 'commons'];
   var SEARCH_WITNESSED = ['any', 'witnessed', 'not witnessed'];
@@ -1484,23 +1493,14 @@
     });
     return ids;
   }
-  function choiceRow(kind, words, chosen) {
+  function choiceRow(kind, words, chosen, prefix) {
     return buttons.apply(null, words.map(function (w) {
-      return { id: 'search-' + kind + '-' + w.replace(' ', '-'), label: w, enabled: true, selected: w === chosen };
+      var id = (prefix || 'search') + '-' + kind + '-' + w.replace(' ', '-');
+      return { id: id, label: w, enabled: true, selected: w === chosen };
     }));
   }
   function searchPanel(state) {
     var s = state.search;
-    if (s.node !== null) {
-      var nodeItems = structureLines(s.node.lines);
-      if (s.node.note !== null) nodeItems.push(text(s.node.note, 'good'));
-      var nodeActions = [];
-      if (s.node.replicable) nodeActions.push(button('search-replicate', 'replicate', s.busy !== true));
-      return {
-        id: 'search-node', header: 'NODE · ' + s.node.name, items: nodeItems,
-        top: { back: button('back-to-list', 'back to list'), actions: nodeActions },
-      };
-    }
     var items = [text(SEARCH_HELP_FIRST, 'grey')];
     items.push({
       kind: 'inputs', setter: 'search',
@@ -1523,8 +1523,15 @@
       if (s.result.rows.length === 0) {
         items.push(text(SEARCH_NOTHING));
         if (!s.result.places) items.push(text(SEARCH_NO_PLACES, 'grey'));
+      } else {
+        items.push(text(s.result.rows.length + ' found.', 'grey')); // C1, only above 0
       }
+      var heading = null; // a short heading before the first row of each group (step S1)
       s.result.rows.forEach(function (r) {
+        if (typeof r.group === 'string' && r.group !== heading) {
+          heading = r.group;
+          items.push(text(r.group, 'grey'));
+        }
         var sub = r.lines.slice(1).map(function (l) { return l.replace(/^\s+/, ''); }).join(' · ');
         items.push({
           kind: 'rowbuttons', text: r.lines[0], sub: sub === '' ? null : sub,
@@ -1553,6 +1560,7 @@
   var REPLICATED_NETWORK = 'This fetches a copy from other machines on the internet, '
     + 'and anyone watching the network may see that your device asked.';
   var ID_HINT = '64 characters';
+  var REFRESHING = 'refreshing…'; // M5: shown while a refresh runs (tab "replicated", places tab)
 
   function replicatedPanel(state) {
     var r = state.replicated;
@@ -1567,6 +1575,7 @@
       button('replicate-node', 'replicate', !busy),
       button('refresh-replicated', 'refresh', !busy && r.rows.length > 0),
     ));
+    if (busy) items.push(text(REFRESHING, 'grey')); // step M (M5): the user's word of 2026-12-13
     items.push(text(REPLICATED_NETWORK, 'grey'));
     if (r.rows.length === 0) items.push(text('No replicated nodes yet.', 'grey')); // F18
     r.rows.forEach(function (row) {
@@ -1577,6 +1586,7 @@
         buttons: [
           button('replicated-library-' + row.index,
             row.inLibrary ? 'remove from library' : 'add to library', row.held && !busy),
+          button('replicated-open-' + row.index, 'open', row.held && !busy), // M7
           button('replicated-stop-' + row.index, 'stop replicating', !busy),
         ],
       });
@@ -1804,6 +1814,25 @@
     // F26: a base whose name this device does not hold is "a base" with the start of its id
     var called = room.baseNamed === false ? 'a base (' + room.baseName + ')' : room.baseName;
     var items = [text('room of ' + called + ' · you are checked in', 'normal')];
+    // step S3: the words box, the type and the log narrow the rows; R1, R2 and R3 are the user's words
+    items.push(text(ROOM_HELP_FIRST, 'grey'));
+    items.push({
+      kind: 'inputs', setter: 'room',
+      fields: [
+        { id: 'text', label: 'text', value: room.fields.text, placeholder: null },
+        {
+          id: 'type', label: 'type', kind: 'select', value: room.fields.type,
+          options: [{ id: 'any', label: 'any' }].concat(
+            searchTypes().map(function (t) { return { id: t, label: t }; }),
+          ),
+        },
+      ],
+    });
+    items.push({ kind: 'fieldlabel', text: 'log:', form: true });
+    items.push(choiceRow('log', SEARCH_LOGS, room.fields.log, 'room'));
+    items.push(buttons(button('run-room-search', 'search', room.busy !== true)));
+    if (room.searched === true && room.rows.length === 0) items.push(text(SEARCH_NOTHING));
+    if (room.searched === true && room.rows.length > 0) items.push(text(room.rows.length + ' found.', 'grey')); // C1
     room.rows.forEach(function (r) {
       items.push({
         kind: 'rowbuttons',
@@ -1816,6 +1845,7 @@
         ],
       });
     });
+    items.push(text(ROOM_HELP_LAST, 'grey'));
     return items;
   }
 
@@ -1889,7 +1919,8 @@
     // the tab "replicated" sits next to the Library tab whenever the core answers (step 17.3b.3, user 2026-11-29)
     var hasReplicated = !!state.replicated;
     // the tab "room": only while a check-in is open and the room answered (step 17.3b.2)
-    var hasRoom = !!state.session && !!state.session.room && state.session.room.offered === true;
+    var hasRoom = !!state.session && !!state.session.room && state.session.room.offered === true
+      && state.session.stage !== 'done'; // S1: not after the check-in has ended
     var shownTabs = TABS.filter(function (t) {
       if (t.id === 'places') return hasPlaces;
       if (t.id === 'replicated') return hasReplicated;
@@ -1899,13 +1930,23 @@
     var tabs = {
       // The node view belongs to the tab of its own log, whichever list tab was showing.
       items: shownTabs.map(function (t) {
-        var activeId = hasRoom ? 'room' : (state.node ? state.node.node.log : currentTab(state).id);
+        // S5: the underline marks the tab whose content is on screen. An ended session belongs to no
+        // tab; a node opened from the search stays under [ search ]
+        var activeId = hasRoom ? 'room'
+          : (state.session && state.session.stage === 'done' ? null
+            : (state.node && state.node.fromSearch === true ? 'search'
+              : (state.node && state.node.fromReplicated === true ? 'replicated' // M7
+                : (state.node ? state.node.node.log : currentTab(state).id))));
         return { id: t.id, label: t.label, active: t.id === activeId };
       }),
       identity: { label: 'identity ' + state.status.identity.slice(0, 8), damaged: damaged, damagedLabel: damaged ? 'log damaged' : null },
     };
     // A backup is waiting, or a question shows: the tab row is dimmed (frames 3, 6, 13).
-    if (state.backupWaiting || state.pick || state.libraryAsk || state.session) tabs.locked = true;
+    // M5: also while a refresh runs, because every other request waits for it
+    // S1 (finding 2 of the hand check): a check-in, witness or forget session that has ended no longer locks them
+    var running = !!state.session && state.session.stage !== 'done';
+    var waiting = state.backupWaiting || state.pick || state.libraryAsk || running || state.refreshing === true;
+    if (waiting) tabs.locked = true;
     return tabs;
   }
 
@@ -2412,14 +2453,17 @@
     return typeof r.places === 'boolean' && Array.isArray(r.bases) && r.bases.every(isText)
       && Array.isArray(r.rows) && r.rows.every(function (row) {
         return !!row && Number.isInteger(row.index) && row.index >= 0 && Array.isArray(row.lines)
-          && row.lines.length > 0 && row.lines.every(isText);
+          && row.lines.length > 0 && row.lines.every(isText)
+          && (row.group === undefined || SEARCH_GROUPS.indexOf(row.group) !== -1);
       });
   }
 
   function validSearchOpen(r) {
     if (!r || typeof r.ok !== 'boolean') return false;
     if (r.ok === false) return isText(r.error);
-    return isText(r.name) && Array.isArray(r.lines) && r.lines.every(isText) && typeof r.replicable === 'boolean';
+    // step S4: an own node by its log name, any other as the read-only copy view
+    if (r.kind === 'own') return /^(op|cm)\/[0-9]+$/.test(r.name);
+    return r.kind === 'copy' && validShown(r) && typeof r.replicable === 'boolean';
   }
 
   function validLineFile(r) {
@@ -3408,6 +3452,10 @@
     // Switches between the two lists. The nodes were read with the status, so this asks the core nothing.
     function selectTab(id) {
       if (isBaseMode(state)) return selectBaseTab(id);
+      // S1: a tab pressed at the end of a session leaves the session first, as "back to list" does
+      if (state.session && state.session.stage === 'done' && !state.busy) {
+        return closeSession().then(function () { return selectTab(id); });
+      }
       if (!idle() || !showsTabs(state) || state.form || state.post) return Promise.resolve();
       // while a design form, a pointer form or its question is open the tabs do nothing (as for the other forms k)
       var inDesigns = state.tab === 'designs' && !!state.designs;
@@ -4359,18 +4407,43 @@
         return;
       }
       state.error = null;
-      s.node = { index: index, name: reply.name, lines: reply.lines, replicable: reply.replicable, note: null };
+      state.notice = null;
+      if (reply.kind === 'own') {
+        // the view a click on [ operational ] or [ commons ] gives; the tab stays "search" and back returns to it
+        var shown;
+        try {
+          shown = expect('showNode', await angx.showNode(reply.name), validShown);
+        } catch (e) {
+          state.error = unreachableText(e);
+          emit();
+          return;
+        }
+        if (state.search !== s) return;
+        if (!shown.ok) {
+          state.error = hideKeys(shown.error);
+          emit();
+          return;
+        }
+        state.node = { name: reply.name, node: shown.node, fromSearch: true };
+      } else {
+        // a replicated or hall node: the read-only copy view (C4); "replicate" stays for a node not on the list yet
+        state.node = {
+          name: null, node: reply.node, room: true, copy: true, fromSearch: true, searchIndex: index,
+          searchReplicable: reply.replicable === true,
+        };
+      }
       emit();
     }
 
     async function searchReplicate() {
       var s = state.search;
-      if (!s || s.busy || s.node === null || !s.node.replicable) return;
+      var n = state.node;
+      if (!s || s.busy || !n || n.fromSearch !== true || n.searchReplicable !== true) return;
       s.busy = true;
       emit();
       var reply;
       try {
-        reply = expect('search', await angx.search('replicate', s.node.index), validAnswer);
+        reply = expect('search', await angx.search('replicate', n.searchIndex), validAnswer);
       } catch (e) {
         s.busy = false;
         state.error = unreachableText(e);
@@ -4378,15 +4451,15 @@
         return;
       }
       s.busy = false;
-      if (state.search !== s || s.node === null) return;
+      if (state.search !== s || state.node !== n) return;
       if (!reply.ok) {
         state.error = hideKeys(reply.error);
         emit();
         return;
       }
       state.error = null;
-      s.node.replicable = false;
-      s.node.note = SEARCH_REPLICATED;
+      n.searchReplicable = false;
+      state.notice = SEARCH_REPLICATED;
       emit();
     }
 
@@ -4934,7 +5007,57 @@
         rows: (reply.rows || []).map(function (r) {
           return { index: r.index, name: r.name, line: r.line, replicated: false, own: r.own === true };
         }),
+        // step S3: the boxes, whether a search was run, and the rows replicated so far (by place in the list)
+        fields: { text: '', type: 'any', log: 'any' }, searched: false, replicatedAt: {}, busy: false,
       };
+    }
+
+    // Typing in the words box or choosing a type: kept, and not drawn again (a redraw takes the caret away).
+    function setRoomField(id, value) {
+      var room = state.session && state.session.room;
+      if (!room || room.offered !== true || !room.fields || typeof value !== 'string') return;
+      if (id !== 'text' && id !== 'type') return;
+      room.fields[id] = value;
+    }
+
+    function roomChoose(kind, word) {
+      var room = state.session && state.session.room;
+      if (!room || room.offered !== true || !room.fields || room.busy) return Promise.resolve();
+      if (kind !== 'log' || SEARCH_LOGS.indexOf(word) === -1) return Promise.resolve();
+      room.fields.log = word;
+      emit();
+      return Promise.resolve();
+    }
+
+    // The rows of the room that match the boxes. The base is asked nothing: the core reads the list it already holds.
+    async function runRoomSearch() {
+      var s = state.session;
+      var room = s && s.room;
+      if (!room || room.offered !== true || !room.fields || room.busy || room.node !== null) return;
+      room.busy = true;
+      var reply;
+      try {
+        reply = expect('room', await angx.room('search', {
+          text: room.fields.text, type: room.fields.type, log: room.fields.log,
+        }), validRoom);
+      } catch (e) {
+        room.busy = false;
+        state.error = unreachableText(e);
+        emit();
+        return;
+      }
+      room.busy = false;
+      if (state.session !== s) return;
+      if (!reply.ok) state.error = hideKeys(reply.error);
+      else if (Array.isArray(reply.rows)) {
+        state.error = null;
+        room.searched = true;
+        room.rows = reply.rows.map(function (r) {
+          var done = room.replicatedAt[r.index] === true;
+          return { index: r.index, name: r.name, line: r.line, replicated: done, own: r.own === true };
+        });
+      }
+      emit();
     }
 
     // Once, when the command waits for Enter: the check-in is over its questions and the room can be read.
@@ -5033,7 +5156,7 @@
       }
       if (state.session !== s) return;
       if (!reply.ok) state.error = hideKeys(reply.error);
-      else if (reply.done === true) { state.error = null; row.replicated = true; }
+      else if (reply.done === true) { state.error = null; row.replicated = true; s.room.replicatedAt[index] = true; }
       else if (typeof reply.sentence === 'string') state.error = reply.sentence;
       emit();
     }
@@ -5437,8 +5560,46 @@
       emit();
     }
 
+    // M7: "open" on a row of the tab "replicated": the row's number goes, the node comes back read-only.
+    async function openReplicated(index) {
+      if (!readyForReplicated()) return;
+      if (!state.replicated.rows.some(function (r) { return r.index === index && r.held; })) return;
+      var reply;
+      try {
+        reply = expect('replicated', await angx.replicated('open-row', index), validShown);
+      } catch (e) {
+        state.error = unreachableText(e);
+        emit();
+        return;
+      }
+      if (!reply.ok) {
+        state.error = hideKeys(reply.error);
+        emit();
+        return;
+      }
+      state.error = null;
+      state.notice = null;
+      state.node = { name: null, node: reply.node, room: true, copy: true, fromReplicated: true };
+      emit();
+    }
+
     // The way back from a copy opened that way: to the node it came from. True when it did.
     function leaveCopy() {
+      // S4: a node opened from a row of the search goes back to the results, which keep their text and choices
+      if (state.node && state.node.fromSearch === true && !state.post && !state.form) {
+        state.node = null;
+        state.notice = null;
+        state.error = null;
+        emit();
+        return true;
+      }
+      // M7: a copy opened from a row of the tab "replicated" goes back to that tab
+      if (state.node && state.node.copy === true && state.node.fromReplicated === true) {
+        state.node = null;
+        state.error = null;
+        emit();
+        return true;
+      }
       if (!state.node || state.node.copy !== true || !state.copyParent) return false;
       state.node = state.copyParent;
       state.copyParent = null;
@@ -5519,6 +5680,7 @@
       replicateNode: replicateNode,
       refreshReplicated: refreshReplicated,
       stopReplicating: stopReplicating,
+      openReplicated: openReplicated,
       libraryReplicated: libraryReplicated,
       openDesign: openDesign,
       openDesignForm: openDesignForm,
@@ -5538,6 +5700,9 @@
       copyDesignId: copyDesignId,
       roomOpen: roomOpen,
       roomReplicate: roomReplicate,
+      setRoomField: setRoomField,
+      roomChoose: roomChoose,
+      runRoomSearch: runRoomSearch,
       roomBack: roomBack,
       roomWitness: roomWitness,
       copyLibraryKey: copyLibraryKey,

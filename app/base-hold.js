@@ -4,7 +4,6 @@ import {
   Base, LOGS_NOT_HERE, NOT_EMPTY, NOT_A_FOLDER, NO_BASE_HERE, TWO_FILES_SAME_LOG, BASE_UNFINISHED,
 } from '../src/base.js';
 import { BASE_RESTORE_REFUSALS } from '../src/transfer.js';
-import { Room } from '../src/room.js';
 import { privateAddresses } from '../src/private-address.js';
 import { seedsMatch } from '../src/crypto.js';
 import { readBaseSettings, writeBaseSettings } from '../src/base-settings.js';
@@ -15,7 +14,7 @@ import { HOLDS_A_STEWARD } from '../src/store.js';
 import {
   ONLINE_NOTE, ONLINE_ON, ROOM_FULL, HALL_FAILED, startOnline, isAddress, limitsAsked, currentLimits,
   applyLimits, LIMITS_BAD, hallState, hallList, hallCheck, retireIntro, retireNow, RETIRE_QUESTION_TEXT,
-  RETIRED_TEXT, NOT_RETIRED_TEXT, SERVING_WARNING,
+  RETIRED_TEXT, NOT_RETIRED_TEXT, SERVING_WARNING, startRoomKeepingPort,
 } from '../src/base-commands.js';
 
 // Step 17.4.4 (user decisions 2, 3 B and the sheet 17.4-S1): what the client's main process does for a base. The
@@ -95,7 +94,7 @@ export function createBaseHold({
     const chosen = host === undefined ? list[0] : host;
     if (typeof chosen !== 'string' || !list.includes(chosen)) return { ...REFUSED };
     if (session.room) return { ok: true };
-    session.room = await Room.start(session.base, { host: chosen, port: 0, now });
+    session.room = await startRoomKeepingPort(session.base, { host: chosen, now });
     return { ok: true };
   }
 
