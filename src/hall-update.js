@@ -3,17 +3,17 @@ import { applyMoveRule, consentOffer, CollectionRefusal } from './collection.js'
 import { blockHash } from './partners-facts.js';
 import { isHex64 } from './room-wire.js';
 
-// The base's own hall update (step 15.7;). The base applies the move rule itself, never the base
+// The base's own hall update (step 15.7). The base applies the move rule itself, never the base
 // steward, and never on a timer: only when it learns something new (the caller says so):
-//   (1) a copy arrives or is updated in its room: `copyArrived` re-checks that node and the nodes its new entries are
-//       about;
-//   (2) logs of another base are brought in, and (3) the base writes an accepted, withdrawn or cut itself:
-//       `note({ all: true })` with the logs in hand;
-//   (4) the base device starts: `start`, one whole pass.
+// (1) a copy arrives or is updated in its room: `copyArrived` re-checks that node and the nodes its new entries are
+// about;
+// (2) logs of another base are brought in, and (3) the base writes an accepted, withdrawn or cut itself:
+// `note({ all: true })` with the logs in hand;
+// (4) the base device starts: `start`, one whole pass.
 // One pass at a time; events that come while a pass runs are merged into one more pass. A pass is bounded in the
 // number of judgments (a budget; the rest is chained into the next pass) and gives the event loop a turn before each
 // judgment. Nothing here judges anything (the model does, through src/collection.js), reads a clock or sets a timer
-//; a failure is kept in `stats.lastError` and never thrown at the room. A retired base ends a pass quietly.
+// ((d)); a failure is kept in `stats.lastError` and never thrown at the room. A retired base ends a pass quietly.
 // A missing log adds and removes nothing.
 
 const MAX_NAMED = 200; // more nodes named than this makes the event a whole pass

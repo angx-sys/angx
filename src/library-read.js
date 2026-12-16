@@ -6,7 +6,7 @@ import Hypercore from 'hypercore';
 import { openForeignLibrary } from './library.js';
 import { makeSwarm } from './sync.js';
 
-// Reading someone else's library from the network ((h)): `angx library read <key>`.
+// Reading someone else's library from the network ((g), (h)): `angx library read <key>`.
 //
 // What is downloaded goes into <data folder>/library-read/run-<32 lowercase hex>/, a new random name for each run,
 // in a Corestore of its own that nothing else uses. The folder is removed when the run ends, on success and on every

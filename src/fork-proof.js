@@ -6,7 +6,7 @@ import path from 'node:path';
 import { blockFromBytes, canonicalize } from './log.js';
 import { verify } from './crypto.js';
 
-// The record of a fork (step 16.4;). A client keeps the logs it holds of other people
+// The record of a fork (step 16.4,). A client keeps the logs it holds of other people
 // (src/held-logs.js); a log that comes later and differs from the held one at a number the client already holds is a
 // FORK: two different entries, both signed by the one key of the log, at the same number. The held copy stays (the
 // first one seen), and the two conflicting entries are kept as a proof that checks offline, with no copy of the second

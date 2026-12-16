@@ -13,11 +13,11 @@ import { rememberPass } from './answered-memory.js';
 // lock allows no second one (checked by probe, 17.4e).
 //
 // Three things stop sync, and each one starts it again by itself only when it was running before:
-//  - a short stop around an act that opens a second handle on a drive that sync serves (: that put stalls):
-//    a put, a refresh, "save the file". The store stays open and the bar keeps saying "running".
-//  - a session of the command line (check in, witness, line, forget), which opens the folder itself: sync stops and the
-//    store is closed when it starts, and sync starts again when it ends in any way. The bar says so (S5).
-//  - the steward's own pause, which is remembered for the folder (src/sync-flag.js) and never undone by anything else.
+// - a short stop around an act that opens a second handle on a drive that sync serves (: that put stalls):
+// a put, a refresh, "save the file". The store stays open and the bar keeps saying "running".
+// - a session of the command line (check in, witness, line, forget), which opens the folder itself: sync stops and the
+// store is closed when it starts, and sync starts again when it ends in any way. The bar says so (S5).
+// - the steward's own pause, which is remembered for the folder (src/sync-flag.js) and never undone by anything else.
 // A start that fails is never saved as a pause: the next start tries again. Sync never starts for a folder that has no
 // identity yet. The window sends no folder: the handler gives it. Nothing here reaches the network except the sync
 // that `startSync` starts; tests give a stand-in for it.

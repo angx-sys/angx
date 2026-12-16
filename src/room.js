@@ -21,9 +21,9 @@ import { LineActs, DEFAULT_MAX_BRING_BYTES } from './room-lines.js';
 import { takeDesign, citedFromBlocks } from './design-copy.js';
 import { isPrivateHost } from './private-address.js';
 
-// The room of a base (R1, ENTRY-FORMAT section 14.3 and 14.4): a plain socket on a private address, a check-in
+// The room of a base (ENTRY-FORMAT section 14.3 and 14.4): a plain socket on a private address, a check-in
 // code that changes every minute, the slip, and the copies left in `room/`. It serves on 127.0.0.1 or on a private
-// address of the device (step 17.4.2: the base's own Wi-Fi), never the any-address and never a public one; no
+// address of the device (step 17.4.2,: the base's own Wi-Fi), never the any-address and never a public one; no
 // swarm, no DHT (guard: test/guard-room-local.test.js). The trial on a second device is after the prototype.
 
 const LOCAL_HOST = '127.0.0.1';
@@ -111,7 +111,7 @@ export class Room {
   #queue = Promise.resolve();
   #limitMinute = -1;
   #limitWrong = 0;
-  // node id -> { noise, out, session } of its newest checked-in connection (kept only in memory, R6)
+  // node id -> { noise, out, session } of its newest checked-in connection (kept only in memory)
   #present = new Map();
   #pendingSigns = new Map(); // receipt id -> { observed, finish }: a sign request the observed node has not answered
   // step 15.7: copies being taken (a node at most once at a time), the turns (at most two copies at once) and
@@ -145,7 +145,7 @@ export class Room {
 
   dropConsent(nodeId) { this.#stewardSigs.delete(nodeId); }
 
-  // What the lines need to know of the connections checked in here now (; the only "now", no clock): the session
+  // What the lines need to know of the connections checked in here now (the only "now", no clock): the session
   // of a node's newest connection, whether a given connection is that one, and every node checked in with its session.
   sessionOf(nodeId) { return this.#present.get(nodeId)?.session; }
 
@@ -169,7 +169,7 @@ export class Room {
     this.hall = new HallUpdate(this, { budget: options.hallBudget, enabled: options.hallUpdate }); // step 15.7
     // step 15.7b: the three logs of the bases with a standing line, kept on disk (src/partner-logs.js), and the
     // replicator that keeps them and the copies up to date. The replicator (src/base-replicate.js) fills `replicator`
-    // in itself; the room never makes a swarm and never imports one (R1, T5).
+    // in itself; the room never makes a swarm and never imports one (T5).
     this.partnerLogs = new PartnerLogs(base.dir);
     this.replicator = null;
     this.#closeSignal = new Promise((resolve) => { this.#closedNow = resolve; });
@@ -179,7 +179,7 @@ export class Room {
 
   // The two caps in force: the base steward's file if it has one, else the defaults of the options.
   limits() {
-    //: a room-limits.json that is there but damaged refuses new copies (the `full` code): the defaults would
+    // a room-limits.json that is there but damaged refuses new copies (the `full` code): the defaults would
     // raise a cap the steward had lowered
     if (roomLimitsDamaged(this.base.dir)) return { max_bytes: 0, max_copies: 0 };
     return readRoomLimits(this.base.dir, { max_bytes: this.options.maxRoomBytes, max_copies: this.options.maxCopies });
@@ -194,11 +194,11 @@ export class Room {
     closeGraceMs = 300,
     afterFirstPass = null, // only for tests: called with the cores between the two passes of a copy
     afterOpen = null, // only for tests: called with the cores of a copy as soon as they are opened, before any is taken
-    //: how long the observed node has to sign, and how many receipt requests one connection may make
+    // how long the observed node has to sign, and how many receipt requests one connection may make
     receiptTimeoutMs = 10000, maxReceipts = 20,
-    //: the logs of another base that a client brings: how many at once, how long, how many bytes in all
+    // the logs of another base that a client brings: how many at once, how long, how many bytes in all
     maxBrings = 2, bringTimeoutMs = 30000, maxBringBytes = DEFAULT_MAX_BRING_BYTES,
-    //: the caps (the base steward's file wins), the limit on new copies an hour, how many copies are taken at
+    // the caps (the base steward's file wins), the limit on new copies an hour, how many copies are taken at
     // once, the hall update (on unless a test turns it off, and how many judgments a pass makes), and a test hook for
     // the estimate
     maxRoomBytes = DEFAULT_MAX_BYTES, maxCopies = DEFAULT_MAX_COPIES, newCopiesPerHour = DEFAULT_NEW_PER_HOUR,
@@ -243,7 +243,7 @@ export class Room {
       }
       server.on('error', () => {});
     }
-    await room.#restoreList(); //: a damaged room.json is rebuilt before anything is served from it
+    await room.#restoreList(); // a damaged room.json is rebuilt before anything is served from it
     room.hall.start({ pass: hallPass }); // event 4 of: once, when the base device starts
     return room;
   }
@@ -352,7 +352,7 @@ export class Room {
     return new Map(nodeIds.map((id) => [id, read.get(id) ?? { ok: false }]));
   }
 
-  // ---- the caps of step 15.7  ----
+  // ---- the caps of step 15.7 ----
   #hourReached() {
     const bucket = Math.floor(this.options.now() / 3600000);
     if (bucket !== this.#hourBucket) { this.#hourBucket = bucket; this.#hourCount = 0; }
@@ -437,13 +437,13 @@ export class Room {
           }, () => noise.destroy());
         } else if (frame.t === 'copy' && checkedIn && !busy) {
           busy = true;
-          //: nothing #copy does can end the room: a throw anywhere answers copy-failed
+          // nothing #copy does can end the room: a throw anywhere answers copy-failed
           const running = this.#copy(noise, mux, nodeId, frame, out).catch(() => {
             try { out.send({ t: 'copy-failed' }); } catch { /* connection already gone */ }
           }).finally(() => { busy = false; this.#inflight.delete(running); });
           this.#inflight.add(running);
         } else if (frame.t === 'stamp' && checkedIn) {
-          //: the base signs, while this node is connected, the fingerprint it is sent, with the node key the
+          // the base signs, while this node is connected, the fingerprint it is sent, with the node key the
           // handshake proved, and reads nothing: a stamp for a routine check-in and for an accusation is the same act.
           // A retired base still stamps (its identity does not change). Nothing is kept.
           if (++stamps > MAX_STAMPS) {
@@ -458,7 +458,7 @@ export class Room {
           const stamp = makeStamp({ baseSecret: signer.sec, baseId: this.base.baseId, nodeId, fingerprint: frame.fp });
           out.send({ t: 'stamp-ok', stamp });
         } else if (frame.t === 'receipt' && checkedIn) {
-          // Every receipt frame counts, also one refused because a request is open (14.6, part 6 finding 5).
+          // Every receipt frame counts, also one refused because a request is open (14.6, part 6 a fix).
           if (++receipts > this.options.maxReceipts) {
             refuse('receipt');
             closing = true;
@@ -508,7 +508,7 @@ export class Room {
     });
   }
 
-  // ---- the room for a local (step 17.3b.2; S6 to S8; user decisions 2 and 4 of 2026-11-29) ----
+  // ---- the room for a local (step 17.3b.2,; S6 to S8; user decisions 2 and 4 of 2026-11-29) ----
   // THE ONE GATE: the node checked in on this connection (the key the handshake proved) left its copy in this room and
   // that copy holds at least one signal. Nothing a frame says changes who is asking. Every request goes through here.
   async isLocal(nodeId) {
@@ -595,7 +595,7 @@ export class Room {
   // A receipt (ENTRY-FORMAT section 15.1). The witness is the key this connection's handshake proved, never an id
   // named in the request; a request that names another witness is refused. The observed node, if it is checked in on an
   // open connection, is sent the body and signs it by itself; the receipt is sent only after that signature checks.
-  // Nothing is kept: the pending request lives in memory until it is answered or the time is up (R6).
+  // Nothing is kept: the pending request lives in memory until it is answered or the time is up.
   async #receipt(nodeId, frame, out) {
     const refused = () => {
       try { out.send({ t: 'refused', why: 'receipt' }); } catch { /* connection already gone */ }
@@ -709,7 +709,7 @@ export class Room {
   // whole room store, and nothing is listed in room.json unless every log passes its check.
   async #copy(noise, mux, nodeId, frame, out) {
     const fail = () => out.send({ t: 'copy-failed' });
-    //: a retired base's room takes no copy of a node it does not hold; a repeat visit of a held
+    // a retired base's room takes no copy of a node it does not hold; a repeat visit of a held
     // node is not a new copy. The check-in, the slip and the receipt are not touched, so a visit still counts.
     const held = this.left().includes(nodeId);
     if (!held) {
@@ -718,7 +718,7 @@ export class Room {
         out.send({ t: 'refused', why: 'retired' });
         return;
       }
-      //: a full room refuses a new node before any block, and never throws an old copy away; the check-in and
+      // a full room refuses a new node before any block, and never throws an old copy away; the check-in and
       // the slip are not touched
       const limits = this.limits();
       if (this.left().length >= limits.max_copies || this.store.sizeNow() >= limits.max_bytes) {
@@ -811,7 +811,7 @@ export class Room {
       for (const core of [...cores, ...designCores]) await core.close().catch(() => {});
       // A copy of a node the room already holds moves no blocks, so it is over before the client's last message about
       // its log has arrived. That message reached a log whose store had just been closed and the room ended the
-      // connection ("RocksDB session is closed", finding 2 of step 15A.3). A short bounded wait lets it arrive first.
+      // connection ("RocksDB session is closed", a fix of step 15A.3). A short bounded wait lets it arrive first.
       if (handle?.existed && this.options.closeGraceMs > 0) {
         await new Promise((r) => setTimeout(r, this.options.closeGraceMs));
       }
@@ -898,7 +898,7 @@ export class Room {
       pinned.push(info.length);
       announced.push({ byteLength: info.byteLength, length: info.length });
     }
-    //: before any block comes, the size so far (less this folder as it is now) + 80 KB + the announced bytes
+    // before any block comes, the size so far (less this folder as it is now) + 80 KB + the announced bytes
     // + 600 bytes for each announced entry must stay under the size cap
     const estimate = (this.options.estimateOf ?? estimateBytes)({
       sizeSoFar: this.store.sizeNow(), ownBytes: this.store.ownBytes(handle.nodeId), logs: announced,
@@ -943,7 +943,7 @@ export class Room {
     return run;
   }
 
-  //: the sockets end, the copies in flight are told to stop and are waited for (their folders are
+  // the sockets end, the copies in flight are told to stop and are waited for (their folders are
   // cleaned up), then the replicator is stopped, then the rest closes
   async close() {
     this.#closedNow();

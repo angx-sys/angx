@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 
-// base-settings.json (step 15A.2 S4): the base's local settings, in the base's own folder, mode 0600, never
+// base-settings.json (step 15A.2, S4): the base's local settings, in the base's own folder, mode 0600, never
 // synced and never part of a log. Two things: `online`, whether the base goes online by itself every time its room
 // opens (null: never asked), and `bootstrap`, the host:port list it goes online through. A file that cannot be read is
 // treated as never asked: the question is asked again and the file is replaced whole. Written through a fresh temporary

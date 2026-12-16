@@ -11,7 +11,7 @@ import {
 } from './room-store.js';
 
 // The base's own commands (step 15A.2;, OD1 A, OD8 A, OD9 A): the room's two limits, the hall list and its check,
-// and retirement. The sentences are WORDING.md. The base steward chooses nobody here: the hall is
+// and retirement. The sentences are WORDING.md and. The base steward chooses nobody here: the hall is
 // written by the room itself, and `base hall --check` only reports what the rule calls for.
 
 const MB = 1048576; // one MB is 1,048,576 bytes (reviewer)
@@ -39,7 +39,7 @@ const BASE_NEEDS = 'base needs init, restore or room.';
 const short = (id) => id.slice(0, 8);
 
 // Going online (S4 A). F20, F21 and F22 are WORDING.md; S-W5, S-W6 and S-W7 are.
-// F19  no longer shows here: it is in the network part of the notice, shown before a base is made.
+// F19 ((c)) no longer shows here: it is in the network part of the notice, shown before a base is made.
 export const SERVING_WARNING = 'While this base serves, anyone who knows its Base ID '
   + "can find this device's internet address.";
 const ONLINE_ASK = 'Should this base go online by itself every time it starts? Type yes or no: ';
@@ -50,7 +50,7 @@ export const ONLINE_OFF = 'This base stays off the internet. '
 const NO_BOOTSTRAP = 'Nothing started. Sync needs at least one --bootstrap host:port.';
 const BAD_BOOTSTRAP = 'Nothing started. A bootstrap address looks like host:port.';
 // F36: the user dropped "Press Enter to stop." from this sentence
-// User 2026-11-29: the sentence says replicate.
+// User 2026-11-29: the sentence says replicate ((g)).
 export const ONLINE_NOTE = "The base is replicating its partners' logs and serving its own.";
 export const ONLINE_STOPPED = 'The base stopped replicating and serving.'; // S1 (17.4f)
 
@@ -95,7 +95,7 @@ export async function decideOnline({ base, given, io }) {
     writeBaseSettings(base.dir, { online: true, bootstrap });
   }
   if (online) {
-    //(b): the room never refuses to open over going online; with no bootstrap it opens offline and says so
+    // (b): the room never refuses to open over going online; with no bootstrap it opens offline and says so
     // in the sentence of `sync`. The kept answer stays as it is.
     if (bootstrap.length === 0) {
       io.err(`${NO_BOOTSTRAP}\n`);
@@ -161,7 +161,7 @@ export function roomNotices(room) {
     if (error !== null && error !== lastSaid) lines.push(HALL_FAILED);
     lastSaid = error;
     // The notices run on a timer. Nothing they do may end the program: a size that cannot be measured this second is
-    // measured again the next (step 15A.3, finding 1).
+    // measured again the next (step 15A.3, a fix).
     let full = saidFull;
     try { full = room.full(); } catch { return lines; }
     if (full && !saidFull) lines.push(ROOM_FULL);

@@ -7,7 +7,7 @@ import Corestore from 'corestore';
 import { blockFromBytes, verifyEntries } from './log.js';
 import { logKeyFromNodeId } from './derivation.js';
 
-// The room's store (step 15.7; (2); ENTRY-FORMAT 14.4 and 15.6). Each copy is its own
+// The room's store (step 15.7; ENTRY-FORMAT 14.4 and 15.6). Each copy is its own
 // small store in its own folder `room/<node id>/`, holding the node log and the witness and design logs that came with
 // it. A small file in the folder, `holds.json`, lists the other ids it holds; the room keeps an in-memory map from
 // those ids to folders. A copy whose check fails has its folder removed here, by the code, after its real path is
@@ -18,7 +18,7 @@ export const DEFAULT_MAX_BYTES = 2 * 1024 * 1024 * 1024;
 export const DEFAULT_MAX_COPIES = 5000;
 export const DEFAULT_NEW_PER_HOUR = 600;
 // measured by probe (~/angx/review/15.7-probe-store.txt): an empty store is 58 KB and each entry costs about 0.5 KB on
-// top of its own bytes; 80 KB and 600 bytes are the user's numbers 
+// top of its own bytes; 80 KB and 600 bytes are the user's numbers
 export const FOLDER_COST = 80000;
 export const ENTRY_COST = 600;
 
@@ -81,7 +81,7 @@ export function setRoomLimits(baseDir, limits) {
 
 // ---- sizes ----
 // A copy's database drops and creates files while the room is measured, so a file or folder that is gone by the time it
-// is looked at counts for nothing (step 15A.3, finding 1). Any other error is still an error.
+// is looked at counts for nothing (step 15A.3, a fix). Any other error is still an error.
 const goneOr = (run, fallback) => {
   try {
     return run();
@@ -375,7 +375,7 @@ export class RoomStore {
       } catch {
         // the folder stays as it was
       } finally {
-        clearTimeout(timer); //: no timer is left running, and a range that ran out of time stops pulling
+        clearTimeout(timer); // no timer is left running, and a range that ran out of time stops pulling
         ranged?.destroy?.();
         one?.destroy();
         two?.destroy();

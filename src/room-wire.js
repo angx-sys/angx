@@ -9,7 +9,7 @@ import { SENTENCES } from './witness-proof.js';
 export const PROTOCOL = 'angx/room/v1';
 export const MAX_FRAME = 8 * 1024;
 
-// lines 23, 24, 25 and 35, approved 2026-11-06. No other sentence is added in step 13.5.
+// 24, 25 and 35, approved 2026-11-06. No other sentence is added in step 13.5.
 export const WRONG_CODE = "That code is not right. Type the code now on the base's screen. It changes every minute.";
 export const WRONG_KEY = "The base could not check your node's key. Nothing was recorded.";
 export const UNREACHABLE = "This client cannot reach the base. Join the base's own Wi-Fi network and try again.";
@@ -19,15 +19,15 @@ export const NOT_LEFT = 'The copy was not left. Nothing changed. Try again while
 // not hold.
 export const RETIRED_COPY = 'This base is retired and takes no new copies. Your copy was not left.';
 
-//, step 15.7, approved by the user 2026-11-13: W1 of (the room is full) and H1 (the limit on new
+// step 15.7, approved by the user 2026-11-13: W1 of (the room is full) and H1 (the limit on new
 // copies an hour). The base sends the code `full` or `hour` before any block; the client turns it into the sentence.
 export const FULL_COPY = 'This base is full and cannot take more copies. Your copy was not left.';
 export const HOUR_COPY = 'This base has taken many copies this hour. Your copy was not left. Try again later.';
 
-//: the sentence for a receipt the base could not give (approved 2026-11-08).
+// the sentence for a receipt the base could not give (approved 2026-11-08).
 export const NO_RECEIPT = SENTENCES.noReceipt;
 
-//, step 15.5, approved by the user 2026-11-12 (N2 as the user changed it). Library messages: nothing
+// step 15.5, approved by the user 2026-11-12 (N2 as the user changed it). Library messages: nothing
 // prints them until the CLI step. The base sends the code; the client turns it into the sentence.
 export const NO_PENDING = 'That proposal is no longer here. Ask the proposer to send it again. Nothing was written.';
 export const NOT_YOUR_ACT = 'Only the steward who signed this can send it. Nothing was written.';

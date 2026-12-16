@@ -1,4 +1,4 @@
-// The stand-in bridge of the master sheet's capture window (step 17.5c.2b; user decision 1 A, the security
+// The stand-in bridge of the master sheet's capture window (step 17.5c.2b,; user decision 1 A, the security
 // list). A.cjs file because a sandboxed preload cannot be an ES module. It has the same function names as
 // preload.cjs, but it
 // never talks to the main process, the disk or the network: every function only replays the answers it was given in the

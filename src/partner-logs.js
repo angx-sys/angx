@@ -8,7 +8,7 @@ import { blockHash } from './partners-facts.js';
 import { MAX_BASE_LOG_ENTRIES } from './partners.js';
 import { makeProof, noteFork, readForkFolder } from './fork-proof.js';
 
-// The three logs of every base this base has a standing line with, kept whole on disk (step 15.7b;,
+// The three logs of every base this base has a standing line with, kept whole on disk (step 15.7b,;,
 //). They are public signed logs, kept in one plain file for each base: <base folder>/partners/<Base ID>.json,
 // mode 0600, the blocks in text form. Every read checks every block again (signer, chain, entry format, the identity
 // entry naming the other two logs), so a damaged or altered file counts as not held. A snapshot is kept only if it is

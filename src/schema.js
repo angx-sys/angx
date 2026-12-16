@@ -111,7 +111,7 @@ export const NODE_TYPES = Object.freeze({
 const SIGNAL_TYPES = ['operational', 'failure', 'learning', 'retired'];
 const POINTER_STANCES = ['worth-seeing', 'taken-back'];
 const WITNESS_WORDS = ['real', 'not-real', 'taken-back'];
-//, ENTRY-FORMAT section 15.2: the receipt group goes with "real" (about a node); the stamp group goes
+// ENTRY-FORMAT section 15.2: the receipt group goes with "real" (about a node); the stamp group goes
 // with "not-real" and with "real" about a base, which has no receipt; each is all its fields or none, they never
 // go together, and neither goes with "taken-back". The slip is no part of a witness entry any more (it stays for
 // lines).
@@ -189,7 +189,7 @@ function checkDesignDrive(body, registering) {
   return null;
 }
 
-// Checks ONE answer of the base identity form on its own, so a person is told at once (step 13.4, finding 13).
+// Checks ONE answer of the base identity form on its own, so a person is told at once (step 13.4, a fix).
 // The limits are those of the entry (ENTRY-FORMAT section 14.2): name 64, description 120, location 64,
 // contact 128; name and location are required. Returns { ok: true } or a failure object with the rule
 // 'required' (an empty or missing required answer), 'too-long' (with `max`), or the rule of the same check the
@@ -249,7 +249,7 @@ function checkAttachment(body) {
   return null;
 }
 
-// attachment_version and attachment_hash (ENTRY-FORMAT section 12): both or neither, and only with an
+// attachment_version and attachment_hash ((d), ENTRY-FORMAT section 12): both or neither, and only with an
 // attachment. A link with neither stays valid, so no old entry is refused. Returns a failure object, or null.
 function checkAttachmentPair(body) {
   const hasVersion = 'attachment_version' in body;
@@ -309,7 +309,7 @@ export function checkSignalField(field, value, known = {}) {
   return bad || { ok: true };
 }
 
-// ---- the entries of a base's two logs and the `home` entry (; ENTRY-FORMAT sections 16 to 18) ----
+// ---- the entries of a base's two logs and the `home` entry (ENTRY-FORMAT sections 16 to 18) ----
 // The messages are W1 to W28 of ~/angx/review/15.3-decisions.md, approved by the user. Format only here:
 // the signatures are src/line-proof.js, and whether a citation matches a log is the resolver's (Task 16).
 
@@ -333,7 +333,7 @@ const PARTNER_ACTIONS = {
     'accepter_node_id', 'accepter_home', 'receipt_id', 'receipt_sig', 'observed_sig', 'slip_base', 'slip_session',
     'slip_ts', 'slip_sig',
     'accepter_sig',
-    //, S9: the second peer of each side (ENTRY-FORMAT 16.3)
+    // S9: the second peer of each side (ENTRY-FORMAT 16.3)
     'proposer2_node_id', 'proposer2_home', 'proposer2_slip_session', 'proposer2_slip_ts', 'proposer2_slip_sig',
     'proposer2_sig', 'accepter2_node_id', 'accepter2_home', 'accepter2_slip_session', 'accepter2_slip_ts',
     'accepter2_slip_sig', 'accepter2_sig',
@@ -533,7 +533,7 @@ export function validateBody(body, { registering = false } = {}) {
     const u = unknownKey('an identity');
     if (u) return u;
 
-    //: the client type is optional in the entry; when it is there it must be space or mobile.
+    // the client type is optional in the entry; when it is there it must be space or mobile.
     if (!Object.hasOwn(body, 'client_type')) return { ok: true };
     return checkClientType(body.client_type);
   }
@@ -588,7 +588,7 @@ export function validateBody(body, { registering = false } = {}) {
     const badResolvedVia = 'resolved_via' in body ? checkResolvedVia(body) : null;
     if (badResolvedVia) return badResolvedVia;
 
-    //: the hash of the cited block, only with resolved_via; an old entry without it stays valid (section 16.1)
+    // the hash of the cited block, only with resolved_via; an old entry without it stays valid (section 16.1)
     if ('resolved_via_hash' in body) {
       if (!('resolved_via' in body)) {
         return fail('resolved_via_hash', 'not-allowed', 'is only allowed with resolved_via');
@@ -604,7 +604,7 @@ export function validateBody(body, { registering = false } = {}) {
   }
 
   // A witness entry (ENTRY-FORMAT section 13): one witness's word about another node. No signal_type and no
-  // attachment fields: any other key is refused as unknown.
+  // attachment fields: any other key is refused as unknown ((g)).
   if (type === 'witness') {
     if (body.seq === 0) return fail('seq', 'position', 'a witness entry cannot be at seq 0');
     const proofKeys = [...Object.keys(RECEIPT_FIELDS), ...Object.keys(STAMP_FIELDS)];
@@ -618,7 +618,7 @@ export function validateBody(body, { registering = false } = {}) {
     if (typeof body.observed_node_id !== 'string' || !HEX64.test(body.observed_node_id)) {
       return fail('observed_node_id', 'format', 'must be 64 lowercase hex characters');
     }
-    // A node can never witness itself: the same node id only.
+    // A node can never witness itself: the same node id only ((c)).
     if (body.observed_node_id === body.node_id) {
       return fail('observed_node_id', 'self', "must not be the node's own id");
     }
@@ -641,7 +641,7 @@ export function validateBody(body, { registering = false } = {}) {
         return fail('signal', 'format', 'must be the observed node id, a colon, and a whole number from 1');
       }
     }
-    //: the hash of the cited signal, and the citation of the `added` entry that places a "not-real"
+    // the hash of the cited signal, and the citation of the `added` entry that places a "not-real"
     // against a hall.
     // Both are optional and for new entries; an old entry without them stays valid (sections 13 and 16.1).
     if ('signal_hash' in body) {

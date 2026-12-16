@@ -2,7 +2,7 @@ import { logsToLeave } from './checkin.js';
 import { stampFields } from './stamp.js';
 import { SENTENCES, receiptFields } from './witness-proof.js';
 
-// The witness act (step 14.2;, ENTRY-FORMAT section 15.2 A4; step B). One function does, in
+// The witness act (step 14.2;, ENTRY-FORMAT section 15.2, A4; step B). One function does, in
 // this order: every refusal that needs only this folder; the receipt from the base (for a "real" about a node) or
 // the stamp of the base (for a "not real", and for a word about a base); the entry; and leaving the witness's own
 // node log in the room of that base over the same connection. A refusal before the entry writes nothing. If the
@@ -12,7 +12,7 @@ import { SENTENCES, receiptFields } from './witness-proof.js';
 // `store` is a Store, `name` one of its nodes, `fields` the entry fields without any proof (observed_node_id,
 // word, message, optional signal), `connection` what checkIn resolved with: a "not real" and a word about a base
 // are made while the witness is connected to a base, and the base stamps them over the fingerprint of the entry
-// (; a slip held from an earlier visit is no longer enough). Resolves with { name, seq, copy }, where
+// (a slip held from an earlier visit is no longer enough). Resolves with { name, seq, copy }, where
 // `copy` is null, { ok: true, left, evidence } or { ok: false, message }.
 
 async function leaveOwnLog(store, name, connection) {

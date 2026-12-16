@@ -1,4 +1,4 @@
-// The sentences that tell a viewer what the walk found (step 16.3; Q1 to Q13 H1 to H5b, approved
+// The sentences that tell a viewer what the walk found (step 16.3; Q1 to Q13, H1 to H5b, approved
 // exactly by the user, rule 29). This is the only code that says "reached" (Safety 6): every line here is made
 // from an answer of the resolver (src/resolver.js), which gets its answers from the rules model; nothing here
 // judges anything, and a line that the answer does not support is never made. No score, no count of witnesses
@@ -13,7 +13,7 @@ export const reachedLine = (n) => (n === 0 ? 'Reached, your own place.' : `Reach
 export const NOT_REACHED = 'Not reached from your places.';
 
 // Q4 to Q7: one witness's word, about a node (what was seen working) or about a base (a shared space).
-//: the sentence about a node depends on the log of the node: R1, N1 (operational), R2, N2 (commons).
+//: the sentence about a node depends on the log of the node: N1 (operational), N2 (commons).
 // With no known log the word is shown alone.
 const MEANING = {
   node: {
@@ -27,7 +27,7 @@ const MEANING = {
     },
   },
   base: {
-    // W7, W8, replace the sentences of
+    // W7, W8, replace the sentences of and
     real: 'I was here, and this is an open, shared space: anyone can walk in at its open times '
       + 'without paying or joining, and the device stands where everyone can see it.',
     'not-real': 'I was here, and this is not the open, shared space it claims to be.',
@@ -56,7 +56,7 @@ export const CUT_WARNING = 'Warning: a line to this base was cut, with two "not 
 export const NOT_A_START = 'You said "not real" about this place, so your view no longer starts here. '
   + 'Only you see this.';
 
-// Q14 (step 16.4;): two different versions of a log were seen, both signed by its one key. A warning
+// Q14 (step 16.4,): two different versions of a log were seen, both signed by its one key. A warning
 // only: the copy held is the first one seen, nothing counts or does not count because of it, and the second version is
 // never shown as the log. Shown next to the node or base whose log forked, and for that alone.
 export const FORK_NODE = 'Warning: two different versions of this node\'s log were seen. '

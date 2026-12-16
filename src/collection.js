@@ -6,10 +6,10 @@ import {
 } from './partners-facts.js';
 import { MAX_BASE_LOG_ENTRIES, MAX_BASE_LOG_BYTES } from './partners.js';
 
-// The collection writers (step 15.6;; ENTRY-FORMAT 17 and 18). The BASE'S side, with the base's own
+// The collection writers (step 15.6; ENTRY-FORMAT 17 and 18). The BASE'S side, with the base's own
 // collection key:
 // `added`, `removed` and `retired`, and the base's own command, `applyMoveRule`, which applies the move rule once and
-// stops (: a plain command first, a service later). Each writer asks the rules model about the entry before it
+// stops ((d): a plain command first, a service later). Each writer asks the rules model about the entry before it
 // writes it (src/partners-facts.js; rule 27), so the writer and the model cannot drift: it appends one entry or writes
 // nothing. Every node is judged on its own scoped facts (the node, the witnesses that spoke about it, and what the
 // lines of the held bases cite), never the whole room. The STEWARD'S side is `signConsent` and the consent text (the
@@ -390,16 +390,16 @@ export async function retireBase(base, held, options = {}) {
 // code, never an error. A consent-required node with no signature handed in
 // (`stewardSigs[nodeId] = {real_1, real_2, sig}`) waits.
 //
-// Step 15.7 ((7)): optional inputs, none of which change a judgment; without them it behaves as before.
-//   among       the node ids to look at (all others are left alone)
-//   index       the quick filter: { realWitnesses(node), hasLaterWord(witness, node, seq) } (src/hall-update.js), so a
-//               node with fewer than two witnesses who said "real", and a standing node no cited witness has changed
-//               a word about and no withdrawal or cut can touch, are skipped without reading a log or running the model
-//   budget      the most judgments this call makes; what it did not reach comes back as `leftover`, with `judged`
-//   memory      a Map: a node judged and refused is not judged again until what the judgment rested on has changed
-//               (the base's own collection and partner logs, as they are now, and `worldFp`, which the caller makes
-//               from everything else)
-//   yieldTurn   awaited before each judgment, so the event loop gets a turn
+// Step 15.7: optional inputs, none of which change a judgment; without them it behaves as before.
+// among the node ids to look at (all others are left alone)
+// index the quick filter: { realWitnesses(node), hasLaterWord(witness, node, seq) } (src/hall-update.js), so a
+// node with fewer than two witnesses who said "real", and a standing node no cited witness has changed
+// a word about and no withdrawal or cut can touch, are skipped without reading a log or running the model
+// budget the most judgments this call makes; what it did not reach comes back as `leftover`, with `judged`
+// memory a Map: a node judged and refused is not judged again until what the judgment rested on has changed
+// (the base's own collection and partner logs, as they are now, and `worldFp`, which the caller makes
+// from everything else)
+// yieldTurn awaited before each judgment, so the event loop gets a turn
 // `held.loadNodes(target, bases)` may stand in for `held.nodes`: the node logs one judgment needs, fetched when needed.
 const headOf = (blocks) => (blocks.length === 0 ? '-' : blockHash(blocks.at(-1).bytes));
 const isEnding = (x) => x.body.action === 'withdrawn' || x.body.action === 'cut';

@@ -17,9 +17,9 @@ import { attachmentHash } from './attachment-hash.js';
 // entries of the design log, oldest first, and a version is an entry's number (0 is the first entry). With no version
 // the newest entry that names a file is used, so a later entry with no file does not hide it (OD2); a named version
 // must name a file itself.
-//   { ok: true, version, key, driveVersion, hash }
-//   { ok: false, reason }: 'no-file', 'no-such-version', 'no-fingerprint' (a drive without file_hash: old entries are
-//   not fetched), 'bad-link'.
+// { ok: true, version, key, driveVersion, hash }
+// { ok: false, reason }: 'no-file', 'no-such-version', 'no-fingerprint' (a drive without file_hash: old entries are
+// not fetched), 'bad-link'.
 
 const HEX64 = /^[0-9a-f]{64}$/;
 const DRIVE = /^hyper:\/\/([0-9a-f]{64})$/;

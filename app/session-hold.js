@@ -21,7 +21,7 @@ export function promptView(prompt) {
   if (prompt === '') return { kind: 'enter', text: '' };
   if (prompt === 'Type the number: ') return { kind: 'number', text: '' };
   // step 17.3b.5: the lists of the line commands. A list of lines takes view and choose; a list of "not real"
-  // takes view, choose, more and no. A reason is never a question of the window: it is typed on the form
+  // takes view, choose, more and no (17.7). A reason is never a question of the window: it is typed on the form
   // first (REASON_PREFIX).
   if (prompt === LINE_LIST_PROMPT) return { kind: 'seepick', text: '' };
   if (prompt === EVIDENCE_LIST_PROMPT) return { kind: 'seepickmore', text: '' };

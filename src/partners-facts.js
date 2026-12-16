@@ -9,12 +9,12 @@ import { checkLineProofs } from './line-proof.js';
 // It shows no trust indicator (Safety 6): it only turns held entries into facts and asks.
 //
 // What is held (plain data, nothing is fetched here):
-//   bases:    [{id, collectionId, partnersId, collection: blocks, partners: blocks}]   a block is {bytes, body, sig}
-//   nodes:    [blocks,...]                                                              one array for each node log
-//   stewards: {nodeId: stewardId}   only what the writer's own client knows; an unknown node is its own steward
-//             (S6)
-//   checkins: [{session, base, node}]   the connections a base device sees now (the only clock-free "now", C-5)
-//   copies:   [{node, base, session}]   copies the room of a base holds, beyond what its own `added` entries say
+// bases: [{id, collectionId, partnersId, collection: blocks, partners: blocks}] a block is {bytes, body, sig}
+// nodes: [blocks,...] one array for each node log
+// stewards: {nodeId: stewardId} only what the writer's own client knows; an unknown node is its own steward
+// (S6)
+// checkins: [{session, base, node}] the connections a base device sees now (the only clock-free "now", C-5)
+// copies: [{node, base, session}] copies the room of a base holds, beyond what its own `added` entries say
 // A log that does not pass its own check is treated as not held. A citation with no matching entry, or with another
 // hash, resolves to nothing (-1), so the model answers as for an entry that is not there.
 //
@@ -96,7 +96,7 @@ export function buildFacts(held, { candidate = null, maxFacts = MAX_MODEL_FACTS 
     }
   }
   const baseIds = new Set((held.bases ?? []).map((b) => b.id));
-  //: the declared word looks only at the acceptances, withdrawals and cuts of the base's own partner log;
+  // the declared word looks only at the acceptances, withdrawals and cuts of the base's own partner log;
   // `joined` has no effect. The model sees no `joined` entry, so a real length is turned into the number of entries
   // it sees.
   const partnersByBase = new Map(logs.filter((l) => l.kind === 'partners').map((l) => [l.baseId, l.blocks]));
@@ -192,7 +192,7 @@ export function buildFacts(held, { candidate = null, maxFacts = MAX_MODEL_FACTS 
             f.receipt = b.receipt_id;
           }
           if (b.stamp_base !== undefined) {
-            //: a stamp is the base's word that this node was connected to it when the entry was written; its
+            // a stamp is the base's word that this node was connected to it when the entry was written; its
             // session is made from the stamp itself, and is a visit, never a copy
             const session = `stamp:${b.stamp_base}:${b.stamp_sig}`;
             f.stamp = session;
@@ -246,7 +246,7 @@ export function buildFacts(held, { candidate = null, maxFacts = MAX_MODEL_FACTS 
         checkin(session, b.proposer_node_id, b.base_id);
         const slipSession = `slip:${b.slip_base}:${b.slip_session}`;
         checkin(slipSession, b.accepter_node_id, b.slip_base);
-        //, S9: the second peer of each side was checked in at that side's base, shown by a slip of their own
+        // S9: the second peer of each side was checked in at that side's base, shown by a slip of their own
         const second1 = `slip:${b.from_base_id}:${b.proposer2_slip_session}`;
         checkin(second1, b.proposer2_node_id, b.from_base_id);
         const second2 = `slip:${b.base_id}:${b.accepter2_slip_session}`;
@@ -275,9 +275,9 @@ export function buildFacts(held, { candidate = null, maxFacts = MAX_MODEL_FACTS 
         const line = entryOfCitation(b.line)?.block.body;
         const session = isCandidate && candidate.session !== undefined ? candidate.session : `act:${log.id}:${i}`;
         if (!isCandidate && line) {
-          // a withdrawal is made at the signer's own end of the line; a cut  at the base whose partner log
+          // a withdrawal is made at the signer's own end of the line; a cut at the base whose partner log
           // holds it, which the model then compares with the cutter's home base
-          //: the acceptance's second peer withdraws at the receiving base too
+          // the acceptance's second peer withdraws at the receiving base too
           const accepters = [line.accepter_node_id, line.accepter2_node_id];
           const where = b.action === 'cut' ? b.base_id
             : (accepters.includes(b.by_node_id) ? line.base_id : line.from_base_id);

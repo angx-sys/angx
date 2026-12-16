@@ -17,7 +17,7 @@ export const S11 = 'Keep your own copy of every file you attach, because your ba
 export const S12 = 'This picture was not checked because it could not be fully read. '
   + 'Save it again, then attach the new copy.';
 export const S13 = 'This picture type cannot be cleaned. Save it as JPEG, then attach that copy.';
-// Approved by the user in, as written.
+// Approved by the user in (k), as written.
 export const FILE_UNREADABLE = 'That file could not be read. Check the path and try again.';
 export const NOT_ATTACHED = 'Nothing was attached and no signal was posted.';
 // Approved 2026-10-29 (step 10.5b): said after the file was put into the drive and the signal then failed.

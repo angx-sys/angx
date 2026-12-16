@@ -5,7 +5,7 @@ import { saveHeldLogs, saveHeldBase, readHeldBase } from './held-logs.js';
 import { logsToLeave } from './checkin.js';
 import { plain } from './query.js';
 
-// What `checkin` does after a copy was left (step 15A.2;): the copy is written in copies.json, the base's offer
+// What `checkin` does after a copy was left (step 15A.2): the copy is written in copies.json, the base's offer
 // of a consent is shown and answered, and the node's home hall is recorded once the base's hall holds the node.
 // The wording is src/steward-flow.js; this file only gathers what it needs from the folder and the connection.
 
@@ -112,7 +112,7 @@ async function keepHallLogs({ dir, conn, io }) {
 
 const baseFetches = new WeakMap(); // the base serves each of its logs once on a connection
 // Keeps the base's identity and collection logs just fetched, so a later visit at another base can compare the halls
-// (step 15A.3a, finding 28). Never throws: what does not check is not kept.
+// (step 15A.3a, a fix). Never throws: what does not check is not kept.
 function keepBase(dir, fetched) {
   try {
     saveHeldBase(dir, fetched.baseId, fetched.identity.blocks, fetched.collection.blocks, {

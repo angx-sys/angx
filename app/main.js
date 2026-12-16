@@ -13,6 +13,7 @@ import { createSyncHold } from './sync-hold.js';
 import { syncFilePath } from './sync-flag.js';
 import { readFolder, settingsFilePath } from './settings.js';
 import { folderKind } from '../src/store.js';
+import { titleFor, cleanLabel } from './window-title.js';
 
 const STARTING_HEIGHT = 700; // only where the hidden window starts; fitWindow sets the real height
 // Step 17.4.4 (user decision 2 A): the window of a base is the size of a 7-inch screen. Neither number is ever
@@ -30,12 +31,12 @@ export async function startApp(electron, env = {}, options = {}) {
 
   await app.whenReady();
 
-  //: the spell checker is switched off for the whole session, as early as the documentation
+  // the spell checker is switched off for the whole session, as early as the documentation
   // allows, so that no dictionary is ever fetched. The window and the text boxes say the same.
   session.defaultSession.setSpellCheckerEnabled(false);
   session.defaultSession.setSpellCheckerLanguages([]); // step 2: no language, so no dictionary to fetch
 
-  //: no default menu, so no Reload or Toggle Developer Tools shortcut. (Electron docs: passing null
+  // no default menu, so no Reload or Toggle Developer Tools shortcut. (Electron docs: passing null
   // suppresses the default menu and, on Windows and Linux, removes the menu bar.) Done before any window exists.
   Menu.setApplicationMenu(null);
 
@@ -66,7 +67,17 @@ export async function startApp(electron, env = {}, options = {}) {
   const REAL_NETWORK = { publicNetwork: true };
   const syncHold = options.syncHold ?? createSyncHold({ flagFile: syncFilePath(userDataDir), network: REAL_NETWORK });
   app.on('before-quit', () => { void baseHold.closeAll(); void syncHold.closeAll(); });
+  // Screens step (user decision 1 A): the window says whose it is. The label comes from the launch line
+  // (--window-label=<text>); it stays in this function, shown only in the title, never stored and never given
+  // to the page. The identity and the base's name are told by the handlers. The page's own title may not
+  // replace it (see below). A base window shows its own name, so a label is not used there.
+  const launchLabel = cleanLabel(app.commandLine?.getSwitchValue?.('window-label'));
+  const titleFacts = { label: baseMode ? null : launchLabel, identity: null, baseName: null };
+  const showTitle = () => {
+    if (win !== null && typeof win.setTitle === 'function') win.setTitle(titleFor(titleFacts));
+  };
   const handlers = createHandlers({
+    onTitle: (facts) => { Object.assign(titleFacts, facts); showTitle(); },
     userDataDir,
     defaultFolder,
     homeDir: app.getPath('home'),
@@ -117,7 +128,7 @@ export async function startApp(electron, env = {}, options = {}) {
   });
   win.webContents.on('will-navigate', onWillNavigate);
   win.webContents.on('will-redirect', onWillNavigate);
-  //: a reload or any navigation of the main frame, and a lost window process, drop the held folder. The window that asked
+  // a reload or any navigation of the main frame, and a lost window process, drop the held folder. The window that asked
   // about it is gone, so nobody is left to answer. (Electron 44 events 'did-start-navigation' and 'render-process-gone'.)
   // Step 17.1g: the same two events let go of a file held for the attach part of Post Signal, so a file chosen before a
   // reload can never be attached to a post made after it.
@@ -137,7 +148,10 @@ export async function startApp(electron, env = {}, options = {}) {
   // A base has its own fixed size and no measuring window (the measuring page drives the Register Node form)
   if (!baseMode) await fitWindow(win, electron.screen, BrowserWindow);
   win.setResizable(false);
+  // The page says "angx" in its own <title>; without this the page would take the window title back (checked by probe).
+  if (typeof win.on === 'function') win.on('page-title-updated', (event) => event.preventDefault());
   await win.loadFile(path.join(appDir, 'index.html'));
+  showTitle();
   win.show();
   return win;
 }

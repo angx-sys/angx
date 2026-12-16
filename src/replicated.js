@@ -5,7 +5,7 @@ import { logKeyFromNodeId } from './derivation.js';
 // The list of log keys to replicate, kept in sync.json in the data folder.
 // It holds public keys only, never a seed. A missing or damaged file reads as an empty list.
 
-// The user's sentences, exactly as in.
+// The user's sentences, exactly as in (e).
 export const REPLICATE_BAD_KEY = 'Nothing was replicated. A log key is 64 characters: 0 to 9 and a to f, lowercase.';
 export const REPLICATE_OWN_KEY = 'Nothing was replicated because that key belongs to one of your own logs.';
 

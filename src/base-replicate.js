@@ -9,7 +9,7 @@ import { estimateBytes } from './room-store.js';
 import { MAX_BASE_LOG_ENTRIES, MAX_BASE_LOG_BYTES } from './partners.js';
 
 // The base replicates, over the swarm, the logs it holds and its partners' three logs, and takes news as it comes
-// (step 15.7b;: only what is strictly necessary). The word is "replicate".
+// (step 15.7b,; (g),: only what is strictly necessary). The word is "replicate" ((d)).
 // Checked by probe (~/angx/review/15.7b-S1.md sections 3 and 8): a client-only join announces nothing; any holder
 // that serves the log can deliver it; a joined topic is looked up again by Hyperswarm every ten minutes.
 //
@@ -35,7 +35,7 @@ import { MAX_BASE_LOG_ENTRIES, MAX_BASE_LOG_BYTES } from './partners.js';
 // (on a timer of `roundMs` when there are more logs than the ceiling, 0 for no timer). The number is a default to be
 // measured on a real base.
 //
-// The room never imports this file and never touches a swarm (R1, T5): the room only has a `replicator` field that
+// The room never imports this file and never touches a swarm (T5): the room only has a `replicator` field that
 // this class fills in, so the acts of the room can ask it to look at its targets again. Guards:
 // test/guard-base-replicate.test.js and test/guard-room-local.test.js.
 
@@ -124,7 +124,7 @@ export class BaseReplicator {
     const units = []; // the partner bases first
     for (const id of [...new Set([...room.left(), ...room.evidence()])]) nodeUnits.push([{ kind: 'node', id }]);
     const ownLog = await room.base.readLog('base/partners');
-    //: with an own partner log that does not check, no partner line is read (as the writers refuse it)
+    // with an own partner log that does not check, no partner line is read (as the writers refuse it)
     if (ownLog.blocks.length > 0 && !ownLog.valid) throw new Error('the own partner log failed its check');
     const own = ownLog.blocks;
     const held = room.partnerLogs.bases();
@@ -280,7 +280,7 @@ export class BaseReplicator {
     return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
   }
 
-  //: a download that runs out of time is destroyed, so its range does not go on pulling blocks
+  // a download that runs out of time is destroyed, so its range does not go on pulling blocks
   async #blocksOf(core, from, to) {
     const range = core.download({ start: from, end: to });
     try {
@@ -352,7 +352,7 @@ export class BaseReplicator {
   async #considerBoot(target, core) {
     const length = core.length;
     if (length === 0) return;
-    //: the entry count and the announced bytes are looked at before any block is read
+    // the entry count and the announced bytes are looked at before any block is read
     if (length > this.#opts.maxBaseLogEntries || (await core.info()).byteLength > this.#opts.maxBaseLogBytes) {
       this.stats.refusedLimit += 1;
       return;

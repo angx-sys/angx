@@ -1,4 +1,4 @@
-// What the steward's client says and asks after a copy was left (step 15A.2;): the consent screen (block C of
+// What the steward's client says and asks after a copy was left (step 15A.2): the consent screen (block C of
 // ~/angx/review/15A.2-decisions.md, OD2 A) and the home hall (block A, OD3 A). The wire (src/checkin.js, src/room.js)
 // and the writer (Store.home) have their own tests; this module only decides what is shown and asked, with the
 // connection, the node's names and the signature handed in by the caller. A signature is made only after a typed
@@ -10,7 +10,7 @@ import { plain } from './query.js';
 // through `plain`, the one rule of src/query.js, so that it cannot flip, hide or end a line. Only what is drawn on
 // the screen goes through it: the offer, the citations and the signature are never changed.
 
-// The sentences are WORDING.md W19 to W25 (the lines of `consentText` in src/collection.js).
+// The sentences are WORDING.md and W19 to W25 (the lines of `consentText` in src/collection.js).
 export const TEXT = Object.freeze({
   C1: 'This base needs your signature to add your node.',
   C1facts: 'Two witnesses said "real" about your node.',
@@ -95,7 +95,9 @@ export async function homeStep(ctx) {
     // is named by that base (a sentence the user has not seen yet: it is in the packet's WORDING DECISION)
     const here = ctx.currentBaseId === undefined ? !chosen : hall === ctx.currentBaseId;
     const whose = here ? "This base's" : `${plain(ctx.baseName(hall))}'s`;
-    io.out(`${whose} hall is now the home hall of ${plain(ctx.nodeName)}. This is permanent and cannot be changed.\n`
+    // screens step: a description that ends with a full stop gets no second one before "This is permanent"
+    const called = plain(ctx.nodeName).replace(/\.$/, '');
+    io.out(`${whose} hall is now the home hall of ${called}. This is permanent and cannot be changed.\n`
       + `${TEXT.A2}\n`);
     return { recorded: hall };
   };

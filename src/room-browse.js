@@ -5,7 +5,7 @@ import { replicateNodeId } from './replicated.js';
 import { baseLogsOf } from './steward-checkin.js';
 import { plain } from './query.js';
 
-// What the window does with the room of a base it is checked in at (step 17.3b.2; S6 to S8;
+// What the window does with the room of a base it is checked in at (step 17.3b.2,; S6 to S8;
 // user decisions 2 and 4 of 2026-11-29). The one object the window talks to, made on an open check-in
 // connection. It lists the copies
 // left in person, opens one of them as the node view shows a node (the same words, read from the logs the room served),
@@ -71,7 +71,7 @@ export function createRoomBrowser({ store, dir, conn }) {
         let baseName = baseNameOf(dir, conn.slip.body.base_id);
         let baseNamed = baseIsNamed(dir, conn.slip.body.base_id);
         if (!baseNamed) {
-          // C4 (F26; checked by probe: nothing is kept yet while the room shows): the name from the base's own
+          // C4 (F26,; checked by probe: nothing is kept yet while the room shows): the name from the base's own
           // identity log. It is the fetch the check-in makes anyway and uses again (one fetch for each connection).
           try {
             const named = (await baseLogsOf(conn, store)).identity.blocks[0]?.body?.name;

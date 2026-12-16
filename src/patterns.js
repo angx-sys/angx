@@ -11,8 +11,8 @@ const TYPES = ['operational', 'learning', 'failure', 'retired'];
 const STAMP = /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}:\d{2}Z$/;
 const CITE = /^[0-9a-f]{64}:[0-9]+$/;
 const DAY = 86400000;
-export const LONG_GAP_DAYS = 90; //: a gap is long when it is over 90 days
-export const EVEN_MIN_SIGNALS = 6; //: "even" needs six or more signals
+export const LONG_GAP_DAYS = 90; // a gap is long when it is over 90 days
+export const EVEN_MIN_SIGNALS = 6; // "even" needs six or more signals
 
 const text = (v) => typeof v === 'string';
 

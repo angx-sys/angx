@@ -50,7 +50,7 @@ export function saveFolder(settingsFile, folder, fs = defaultFs) {
   }
 }
 
-//: 'ok' if the path is an existing folder; otherwise 'missing' (a file at the path counts too). Creates nothing.
+// 'ok' if the path is an existing folder; otherwise 'missing' (a file at the path counts too). Creates nothing.
 export function folderStatus(folder) {
   try {
     return statSync(folder).isDirectory() ? 'ok' : 'missing';

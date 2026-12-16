@@ -1,11 +1,11 @@
 import { makeSwarm } from './sync.js';
 import { ownCore } from './own-core.js';
 
-// A base offers its three own logs on the swarm and nothing else (step 15.7b Q4; stays for the room).
+// A base offers its three own logs on the swarm and nothing else (step 15.7b, Q4; stays for the room).
 // The three cores (identity, collection, partners) are opened from the base's own store, joined as a server on their
 // own topics, and attached to each connection one by one with core.replicate(connection). Never a whole store: a
 // Corestore would answer for any core on disk (LIBRARIES.md fact 4a). This module knows nothing of the room, which
-// stays a plain local socket (R1, T5; guards: test/guard-room-local.test.js and test/guard-base-replicate.test.js).
+// stays a plain local socket (T5; guards: test/guard-room-local.test.js and test/guard-base-replicate.test.js).
 // Anyone who knows a log's key can read it from here: the stack has no reader permission (checked in source,
 // ~/angx/review/probe-pi-network.md item 3); these three logs are public in the halls.
 

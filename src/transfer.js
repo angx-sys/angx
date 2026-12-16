@@ -68,7 +68,7 @@ function nameForNodeId(seed, nodeId) {
   return null;
 }
 
-// The two sentences for a backup of the other kind (line 39 and its swapped form, approved 2026-11-06).
+// The two sentences for a backup of the other kind (and its swapped form, approved 2026-11-06).
 export const BACKUP_IS_A_BASE = "This backup belongs to a base. Use the base's restore.";
 export const BACKUP_IS_A_STEWARD = "This backup belongs to a steward. Use the steward's restore.";
 

@@ -142,7 +142,7 @@ export function appSaveDesign(dir, name, fields, attachment) {
       const ready = prepareAttachment(attachment);
       if (!ready.ok) return { ok: false, error: ready.error };
       const target = name ?? await store.nextDesignName();
-      //: the put and the read that checks the file when the design is written both need sync stopped (17.4e)
+      // the put and the read that checks the file when the design is written both need sync stopped (17.4e)
       return await quietly(dir, async () => {
         let stored;
         try {

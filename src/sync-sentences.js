@@ -1,5 +1,5 @@
-// The sentences of the sync line in the client's bar (step 17.4e; user 2026-12-01). They come from the core, so
-// the window holds none of its own. A held data folder uses FOLDER_HELD of src/folder-problems.js.
+// The sentences of the sync line in the client's bar (step 17.4e,; user 2026-12-01). They come from the core, so
+// the window holds none of its own. A held data folder uses FOLDER_HELD of src/folder-problems.js ((c)).
 export const SYNC_RUNNING = 'Sync is running.';
 export const SYNC_PAUSED = 'Sync is paused. This machine serves nothing until you resume.';
 export const SYNC_SESSION = 'Sync is stopped until you finish here.';

@@ -1,4 +1,4 @@
-// The rules model (Task 12, step 12.2;; rewritten in step 15.2). A pure function
+// The rules model (Task 12, step 12.2; rewritten in step 15.2, and). A pure function
 // over plain in-memory facts: no files, no network, no Hypercore, no entry format. It answers which nodes sit in
 // which hall, which lines stand, which base a reader reaches and in how many steps, whether a witness counts, and
 // whether an act (a signal, a proposal, an acceptance, a withdrawal, a cut) was valid when it was made. Later steps
@@ -17,30 +17,30 @@
 // each log's order and the citations. No date and no clock is ever read.
 //
 // The facts, each with a whole unique `seq` and a `kind`:
-//   steward {id}                   node {id, steward}                 base {id}
-//   checkin {session, node, base}  the same session id at the same base is "at the same moment" (A1, A2, Q13)
-//   copy {node, base, session}     the steward of `node` left a copy of its log in the room of `base`, in person (A3)
-//   receipt {id, base, session, witness, observed}   the base's "these two nodes were connected to me" (B1)
-//   signal {witness, observed, observedKind: 'node'|'base', word: 'real'|'not-real'|'taken-back', receipt?, stamp?,
-//          hall_entry?}
-//   (: `stamp` is the check-in session at the base that stamped the word, made while the witness was connected; a
-//   "not real" and a "real" about a base need one, a "real" about a node needs a receipt; a stamp is never a copy)
-//   proposal {by, from, to, session, cites: [node, node], cite_entries?, own?, proposer_real, replaces?}
-//   (: `replaces` is the seq of the acceptance of the earlier line between the same two bases
-//   that this proposal remakes)
-//   accept {proposal, by, session, copy_assumed?}
-//   (decision 4 (B): `copy_assumed` is set on an acceptance read from an entry, whose slip proves a visit only; it
-//   gives the accepter no place and no hall seat, and without it the accepter needs a real copy in the proposer's base)
-//   (: `proposer_real` is the seq of the proposer's own "real" on one of the two cited nodes)
-//   withdraw {accept, by, session, reason?}
-//   cut {by, session, between: [base, base], reason, evidence: [seq, seq], reach?}
-//   (: a cut names the session in which its cutter was checked in at his own home base)
-//   (: `reach` is the seq of one accepted line that gives the second witness's circle its reach)
-//   added {base, node, real: [seq, seq], partners_length}   removed {base, node, of}   retired {base, partners_length}
-//   home {node, base, entry}      learning {node, cites}  and  built-from {node, from}       (B5, B6: no weight)
-//   accept, withdraw and cut may carry `collection_length`: how many entries the base's own collection log held
-//   (K8); no word means none.
-//: at a base with partners one counting "real" comes from a peer of that base (a node that named that base as
+// steward {id} node {id, steward} base {id}
+// checkin {session, node, base} the same session id at the same base is "at the same moment" (A1, A2, Q13)
+// copy {node, base, session} the steward of `node` left a copy of its log in the room of `base`, in person (A3)
+// receipt {id, base, session, witness, observed} the base's "these two nodes were connected to me" (B1)
+// signal {witness, observed, observedKind: 'node'|'base', word: 'real'|'not-real'|'taken-back', receipt?, stamp?,
+// hall_entry?}
+// (: `stamp` is the check-in session at the base that stamped the word, made while the witness was connected; a
+// "not real" and a "real" about a base need one, a "real" about a node needs a receipt; a stamp is never a copy)
+// proposal {by, from, to, session, cites: [node, node], cite_entries?, own?, proposer_real, replaces?}
+// (: `replaces` is the seq of the acceptance of the earlier line between the same two bases
+// that this proposal remakes)
+// accept {proposal, by, session, copy_assumed?}
+// (decision 4 (B): `copy_assumed` is set on an acceptance read from an entry, whose slip proves a visit only; it
+// gives the accepter no place and no hall seat, and without it the accepter needs a real copy in the proposer's base)
+// (: `proposer_real` is the seq of the proposer's own "real" on one of the two cited nodes)
+// withdraw {accept, by, session, reason?}
+// cut {by, session, between: [base, base], reason, evidence: [seq, seq], reach?}
+// (: a cut names the session in which its cutter was checked in at his own home base)
+// (: `reach` is the seq of one accepted line that gives the second witness's circle its reach)
+// added {base, node, real: [seq, seq], partners_length} removed {base, node, of} retired {base, partners_length}
+// home {node, base, entry} learning {node, cites} and built-from {node, from} (B5, B6: no weight)
+// accept, withdraw and cut may carry `collection_length`: how many entries the base's own collection log held
+// (K8); no word means none.
+// at a base with partners one counting "real" comes from a peer of that base (a node that named that base as
 // its home and sits in its hall now) with that base's receipt, written after its `home` entry (OD5); a witness's
 // "real" is kept per stamping base and a "not real" or taking back cancels them all; any of the four signers of a line
 //  may withdraw it. Hall membership is never input: the model derives it. Home halls are the node's first
@@ -51,7 +51,7 @@ const KINDS = new Set([
   'learning', 'built-from', 'added', 'removed', 'home', 'retired',
 ]);
 const WORDS = new Set(['real', 'not-real', 'taken-back']);
-const MAX_REASON = 120; //: a withdrawal's reason, in characters
+const MAX_REASON = 120; // a withdrawal's reason, in characters
 
 const OK = Object.freeze({ ok: true, failed: Object.freeze([]) });
 const verdict = (failed) => (failed.length === 0 ? OK : { ok: false, failed: [...new Set(failed)].sort() });
@@ -130,7 +130,7 @@ function emptyPrefix(judged, cutEnds) {
     signals: [], // every signal fact, in order
     signalBySeq: new Map(),
     latest: new Map(), // latestKey(witness, observed, kind) -> the latest valid signal (by the witness's own log order)
-    // latestKey(witness, observed, 'node') -> Map(stamping base -> the latest valid "real" there) in force 
+    // latestKey(witness, observed, 'node') -> Map(stamping base -> the latest valid "real" there) in force
     reals: new Map(),
     proposals: new Map(), // seq -> proposal fact judged ok
     accepts: [], // accept facts judged ok
@@ -172,7 +172,7 @@ function receiptFor(prefix, signal) {
   return found.length === 1 ? found[0] : undefined;
 }
 
-//: a node with no steward fact is its own steward, so unknown nodes are never taken for one steward
+// (S6): a node with no steward fact is its own steward, so unknown nodes are never taken for one steward
 const stewardOfNode = (prefix, node) => prefix.stewardOf.get(node) ?? node;
 
 // A3, A4: the bases where a steward left a copy in person, or witnessed (which leaves the witness's log in that room).
@@ -185,12 +185,12 @@ function placesOf(prefix, steward) {
     if (stewardOfNode(prefix, receipt.witness) !== steward) continue;
     if (receiptValid(prefix, receipt, receipt.witness, receipt.observed)) places.add(receipt.base);
   }
-  //: a stamp is a visit, not a copy. A "not real" makes no place by itself; posting asks to leave a copy, and
+  // a stamp is a visit, not a copy. A "not real" makes no place by itself; posting asks to leave a copy, and
   // the place comes from that copy (the `copy` fact above), which stays when the word is taken back.
   return places;
 }
 
-// OD9, OD10: a "not-real" about a node counts as a warning or as evidence only if its
+// OD9, OD10,: a "not-real" about a node counts as a warning or as evidence only if its
 // `hall_entry` is the observed node's `added` entry in the base that stamped it (the stamp's base is that hall's
 // base). Without one, or with a false one, it is still his own word and cancels his own "real".
 function hallCited(prefix, signal) {
@@ -230,7 +230,7 @@ function linesAt(prefix, base, length, addedIdx) {
 
 // ---------- judging an act against its own past ----------
 
-//: a node acts for a base only if that base is its home hall  and it sits in that hall; for the
+// a node acts for a base only if that base is its home hall and it sits in that hall; for the
 // base's own peer, the base's declared collection word also shows its entry not yet removed (K8).
 function homeProblem(prefix, state, node, base) {
   const home = homeOf(prefix, node);
@@ -263,7 +263,7 @@ function judgeSignal(fact, prefix, failed) {
   // base is that base. OD9, OD10: whether the node sits in the stamping base's hall is shown by `hall_entry`;
   // without it, or with a false one, the word is still his own and cancels his "real", but it is neither a warning
   // nor cut evidence (see hallCited).
-  //: never about a node of the witness's own steward
+  // (S3): never about a node of the witness's own steward
   if (fact.observedKind === 'node' && stewardOfNode(prefix, fact.observed) === stewardOfNode(prefix, fact.witness)) {
     failed.push('own-node');
   }
@@ -273,7 +273,7 @@ function judgeSignal(fact, prefix, failed) {
   else if (fact.observedKind === 'base' && fact.observed !== session.base) failed.push('stamp-invalid');
 }
 
-//, S9 of: two peers per side. The second peer of a proposal is a peer of the proposer's home base, the
+// S9 of: two peers per side. The second peer of a proposal is a peer of the proposer's home base, the
 // second peer of an acceptance a peer of the receiving base; each signed in person, checked in at that base, in a
 // session of their own (the acceptance's second need not face the proposer). Two different nodes count as two
 // peers; the guard against one seed signing twice is the client's, not the model's (user answer 2).
@@ -292,8 +292,8 @@ function judgeSecond(fact, prefix, state, failed, base) {
 function judgeProposal(fact, prefix, state, failed) {
   if (fact.from === fact.to) failed.push('same-base');
   judgeSecond(fact, prefix, state, failed, fact.from);
-  if (standing(state, fact.from, fact.to)) failed.push('line-exists'); //: within what this proposal can see
-  //, C2: the proposer's own base has two nodes in its hall, shown by two cited `added` entries of
+  if (standing(state, fact.from, fact.to)) failed.push('line-exists'); // (F1): within what this proposal can see
+  // (b), C2,: the proposer's own base has two nodes in its hall, shown by two cited `added` entries of
   // two different nodes of that base (K7)
   const own = (Array.isArray(fact.own) ? fact.own : []).map((seq) => prefix.addedBySeq.get(seq));
   const ownOk = own.length === 2 && own.every((a) => a && a.base === fact.from) && own[0].node !== own[1].node;
@@ -305,11 +305,11 @@ function judgeProposal(fact, prefix, state, failed) {
   const cites = Array.isArray(fact.cites) ? fact.cites : [];
   if (cites.length !== 2 || cites[0] === cites[1]) failed.push('cites-not-two');
   else if (!cites.every((node) => sits(state, node, fact.to))) failed.push('cited-not-in-hall');
-  //: a cited entry is never a node of the proposer's own steward
+  // (S2): a cited entry is never a node of the proposer's own steward
   if (cites.some((node) => stewardOfNode(prefix, node) === stewardOfNode(prefix, fact.by))) {
     failed.push('cites-own-node');
   }
-  //: the proposer has said "real" on one of the two cited nodes: his own valid "real", cited by the proposal,
+  // the proposer has said "real" on one of the two cited nodes: his own valid "real", cited by the proposal,
   // judged in the proposal's own past (a later taking back is not in it, OD3 A); a "real" about a base is no hall entry
   const real = prefix.signalBySeq.get(fact.proposer_real);
   // "still his latest word": no later valid "not real" or taking back of his on that node is in the proposal's past
@@ -320,7 +320,7 @@ function judgeProposal(fact, prefix, state, failed) {
   const realOk = real !== undefined && real.witness === fact.by && real.word === 'real' && real.observedKind === 'node'
     && prefix.judged.get(real.seq)?.ok === true && cites.includes(real.observed) && !replaced;
   if (!realOk) failed.push('proposer-no-real');
-  //: a proposal that remakes a line names the acceptance of the earlier
+  // (USER DECISION 31b, A2): a proposal that remakes a line names the acceptance of the earlier
   // line, so it is a proposal of its own. A line that still stands is refused above (line-exists);
   // the first proposal of a pair names none, and a proposal that names none is judged as before
   // (entries of older builds have none).
@@ -342,21 +342,21 @@ function judgeAccept(fact, prefix, state, failed) {
   }
   // one proposal, one acceptance: whatever happened to the line since, a re-made line needs a new proposal
   if (prefix.accepts.some((a) => a.proposal === fact.proposal)) failed.push('already-accepted');
-  else if (standing(state, proposal.from, proposal.to)) failed.push('line-exists'); //, in its own past
-  //: the proposer and the accepter are different stewards
+  else if (standing(state, proposal.from, proposal.to)) failed.push('line-exists'); // (F1), in its own past
+  // (S1): the proposer and the accepter are different stewards
   if (stewardOfNode(prefix, fact.by) === stewardOfNode(prefix, proposal.by)) failed.push('same-steward');
   const problem = homeProblem(prefix, state, fact.by, proposal.to);
   if (problem) failed.push(problem);
   judgeSecond(fact, prefix, state, failed, proposal.to);
   if (!checkedInAt(prefix, fact.session, proposal.to, fact.by)) failed.push('not-checked-in');
   if (!checkedInAt(prefix, fact.session, proposal.to, proposal.by)) failed.push('proposer-not-present');
-  // decision 4 (B): an acceptance read from a signed entry carries a slip, which proves a visit and no copy;
+  // decision 4 (B),: an acceptance read from a signed entry carries a slip, which proves a visit and no copy;
   // the copy is assumed (`copy_assumed`), because only the accepter's own client can check it (before it signs), and
   // gives no place. A fact without the word needs the real copy.
   if (fact.copy_assumed !== true && !placesOf(prefix, stewardOfNode(prefix, fact.by)).has(proposal.from)) {
     failed.push('no-copy-in-proposer-base');
   }
-  //: an acceptance at or above the retired base's declared length counts for nothing
+  // an acceptance at or above the retired base's declared length counts for nothing
   const retired = prefix.retired.get(proposal.to);
   const logged = prefix.partners.get(proposal.to)?.length ?? 0;
   if (retired && logged >= retired.fact.partners_length) failed.push('after-retirement');
@@ -368,7 +368,7 @@ function judgeWithdraw(fact, prefix, failed) {
     failed.push('no-acceptance');
     return;
   }
-  //: any of the four who signed withdraws, each checked in at their own home base: the proposer
+  // any of the four who signed withdraws, each checked in at their own home base: the proposer
   // and the proposal's second peer at the proposing base, the accepter and the acceptance's second peer at the
   // receiving base ("your own yes can always be taken back"). Retirement does not stop a withdrawal.
   const proposal = prefix.proposals.get(accept.proposal);
@@ -386,7 +386,7 @@ function judgeWithdraw(fact, prefix, failed) {
   }
 }
 
-//: a signed reason, two stamped "not real" from two circles, the cutting peer one of the two
+// a signed reason, two stamped "not real" from two circles, the cutting peer one of the two
 // witnesses, the cutter checked in at his own home base.
 function judgeCut(fact, prefix, state, failed) {
   const [a, b] = Array.isArray(fact.between) ? fact.between : [];
@@ -409,7 +409,7 @@ function judgeCut(fact, prefix, state, failed) {
   if (!peerOfLine || !sits(state, fact.by, home.base) || removedNow(prefix, fact.by, home.base)) {
     failed.push('cutter-not-a-peer');
   }
-  //: a cut is signed while the cutter is checked in at his own home base, like a withdrawal 
+  // a cut is signed while the cutter is checked in at his own home base, like a withdrawal
   if (!home || !checkedInAt(prefix, fact.session, home.base, fact.by)) failed.push('not-checked-in');
   if (!signals.some((s) => s.witness === fact.by)) failed.push('cutter-not-a-witness');
   // the evidence is about the line (K3): the identity of one of the two bases, or a node whose `added`
@@ -422,7 +422,7 @@ function judgeCut(fact, prefix, state, failed) {
   if (usable && !signals.every(aboutLine)) failed.push('evidence-off-topic');
   // two circles: two different witness nodes, matched to two different bases, each reached from a base of the line.
   // OD4: a witness is a circle by the hall its own `home` entry names, and only if it sits there.
-  //: reached means one of the line's two bases, or the other end of the one line the cut cites in
+  // (OD1 A, F1): reached means one of the line's two bases, or the other end of the one line the cut cites in
   // `reach`, when that line stands in the cut's own past and has a base of the line at its other end. No walk of
   // several lines: the entry has no list to cite one.
   const reached = new Set([a, b]);
@@ -440,7 +440,7 @@ function judgeCut(fact, prefix, state, failed) {
   if (signals[0].witness === signals[1].witness || first === null || second === null || first === second) {
     failed.push('one-circle');
   }
-  //: two witness nodes of one steward are one voice
+  // (S4): two witness nodes of one steward are one voice
   const [w1, w2] = signals.map((s) => s.witness);
   if (w1 !== w2 && stewardOfNode(prefix, w1) === stewardOfNode(prefix, w2)) failed.push('one-steward');
   // the same two entries cut once between two bases (Q10), within what this cut can see; the reason text does not
@@ -486,7 +486,7 @@ function judgeRemoved(f, past, why, failed) {
   const witnesses = (Array.isArray(of.real) ? of.real : []).map((seq) => prefix.signalBySeq.get(seq)?.witness);
   const changedWord = ok && why.kind === 'signal' && why.observed === f.node && why.word !== 'real'
     && witnesses.includes(why.witness);
-  // B5: the line the entry ended must have run between this base and the home base of one of the two witnesses
+  // B5,: the line the entry ended must have run between this base and the home base of one of the two witnesses
   const homes = witnesses.map((witness) => (witness === undefined ? null : homeOf(prefix, witness)?.base ?? null));
   const brokenLine = ok && endedLines(prefix, why).some((line) => {
     return homes.some((home) => home !== null && samePair(line.from, line.to, f.base, home));
@@ -527,7 +527,7 @@ function candidateLines(prefix) {
     // fails closed: an acceptance whose proposal is not (yet) judged right in this view counts for nothing there (a
     // declared word that counts entries written after it, and is counted back, makes a cycle no honest base writes)
     if (proposal === undefined) continue;
-    //: counts for nothing, whatever its own past held
+    // counts for nothing, whatever its own past held
     if (afterRetirement(prefix, proposal.to, accept)) continue;
     lines.push({
       seq: accept.seq, a: proposal.from, b: proposal.to, to: proposal.to, cites: proposal.cites,
@@ -614,11 +614,11 @@ function hallsFor(prefix, state) {
   };
 
   // C2: two "real" stamped by this base, from two different stewards, and the base's own `added` entry whose declared
-  // word shows no standing line and which cites two such "real" still standing (decision 2 K5).
+  // word shows no standing line and which cites two such "real" still standing (decision 2, K5).
   // Without the entry a "real" given while a line stood could count again once the base is alone, which
   // forbids: no clock tells when it was given.
   const enteredByC2 = (node, base, mine) => {
-    //: the witnesses count by steward, so two nodes of one steward are one voice
+    // (S4): the witnesses count by steward, so two nodes of one steward are one voice
     const stamped = new Set(mine.filter((r) => r.base === base).map((r) => stewardOfNode(prefix, r.witness)));
     return stamped.size >= 2 && holds(node, base);
   };
@@ -656,7 +656,7 @@ function hallsFor(prefix, state) {
       }
     }
   }
-  // Step 16.7 (finding 17): for the "why" lines only, never for who sits. A node came in by two circles when the
+  // Step 16.7 (a fix): for the "why" lines only, never for who sits. A node came in by two circles when the
   // circle rule (C1) lets it in and the rule of two "real" stamped here (C2) does not.
   state.byCircle = new Set();
   for (const { node, base } of pairs.values()) {
@@ -749,10 +749,10 @@ function absorb(prefix, fact, result) {
       if (result.ok) {
         const key = latestKey(fact.witness, fact.observed, fact.observedKind);
         prefix.latest.set(key, fact);
-        //: a "real" at another base never cancels an older one with a different base's receipt; a "not real"
+        // a "real" at another base never cancels an older one with a different base's receipt; a "not real"
         // or a taking back, at any base, cancels them all
         if (fact.word === 'real') {
-          //: a "real" about a base is a word with a stamp and no extra weight: it keeps no receipt and
+          // a "real" about a base is a word with a stamp and no extra weight: it keeps no receipt and
           // counts for no hall
           if (fact.observedKind === 'node') {
             if (!prefix.reals.has(key)) prefix.reals.set(key, new Map());
@@ -791,7 +791,7 @@ function absorb(prefix, fact, result) {
         const key = key2(fact.node, fact.base);
         prefix.addedByNodeBase.set(key, [...(prefix.addedByNodeBase.get(key) ?? []), fact]);
       } else if (fact.kind === 'removed') {
-        //, OD4 B: a `removed` that breaks the rule counts for nothing and the node stays
+        // OD4 B: a `removed` that breaks the rule counts for nothing and the node stays
         if (result.ok) {
           prefix.removedOf.add(fact.of);
           if (!prefix.removedAt.has(fact.of)) prefix.removedAt.set(fact.of, entries.length - 1);
@@ -845,7 +845,7 @@ export function buildModel(input) {
     const word = declaredWord(f);
     return word !== null && (word < 0 || word > collectionOf(f).length);
   };
-  //: `added` and `retired` declare how many entries the base's own partner log held; the same reading as above
+  // `added` and `retired` declare how many entries the base's own partner log held; the same reading as above
   const isCollectionEntry = (f) => f.kind === 'added' || f.kind === 'retired';
   // the entries of the base's partner log: an acceptance, a withdrawal or a cut (a proposal travels inside its
   // acceptance and is no entry of its own)
@@ -858,7 +858,7 @@ export function buildModel(input) {
     const deps = [];
     if (previous.has(f.seq)) deps.push(previous.get(f.seq));
     deps.push(f.entry, f.of, f.why, f.hall_entry, f.accept, f.proposal, f.reach, f.proposer_real, f.replaces);
-    //: a proposal that names the acceptance of an earlier line has seen that line, and so has seen how it ended
+    // a proposal that names the acceptance of an earlier line has seen that line, and so has seen how it ended
     // when an entry says so (a withdrawal or a cut of it, which may sit in the other base's partner log); without this
     // the earlier line would stand in the proposal's past and every remake would meet line-exists
     if (f.kind === 'proposal' && f.replaces !== undefined) {
@@ -1042,7 +1042,7 @@ function queries(prefix, state) {
       }
       return [...placesOf(prefix, steward)].filter((base) => !refused.has(base)).sort();
     },
-    //: the walk from the starting places along the standing lines: the shortest way to every base, each base
+    // the walk from the starting places along the standing lines: the shortest way to every base, each base
     // once, with the way taken (`via`, from a start to the base). Starts are taken in name order and so are the
     // neighbours, so the same facts always give the same way.
     walk: (starts) => {
@@ -1065,7 +1065,7 @@ function queries(prefix, state) {
       }
       return found;
     },
-    //, the "why" lines for hall answers (H1 to H5b): why a node sits, or does not sit, in the hall of a base
+    // the "why" lines for hall answers (H1 to H5b): why a node sits, or does not sit, in the hall of a base
     whyHall: (node, base) => {
       if (sits(state, node, base)) return { sits: true, circle: state.byCircle?.has(key2(node, base)) === true };
       const entries = (prefix.addedByNodeBase.get(key2(node, base)) ?? []).filter((a) => !prefix.removedOf.has(a.seq));
@@ -1119,7 +1119,7 @@ function queries(prefix, state) {
       return countingAt(prefix.reals.get(latestKey(witness, observed, 'node')), base) !== undefined;
     },
     lineStands: (a, b) => standing(state, a, b),
-    //: the seq of the newest valid acceptance of a line between these two bases (whether or not
+    // the seq of the newest valid acceptance of a line between these two bases (whether or not
     // it stands), the one a proposal that remakes the line names; undefined when there is none
     lastAccept: (a, b) => {
       const found = prefix.accepts.filter((x) => {

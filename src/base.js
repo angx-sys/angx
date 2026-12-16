@@ -16,7 +16,7 @@ import { ownCore } from './own-core.js';
 // `kind` with the word base, and the Corestore. This file only makes, opens and restores a base and writes its identity
 // entry; the room, the slip and the check-in are built in step 13.5.
 
-// line 38, approved 2026-11-06.
+// approved 2026-11-06.
 export const LOGS_NOT_HERE = "This base's logs are not here yet. "
   + 'Copy them back from a partner first. Nothing was written.';
 
@@ -204,7 +204,7 @@ export class Base {
     await core.close();
     const signer = deriveBaseSigner(this.seed, name);
     let valid = false;
-    //: the collection and partner logs hold their own entry types since step 15.3; every entry must be signed by
+    // the collection and partner logs hold their own entry types since step 15.3; every entry must be signed by
     // this log's own key, and an empty log is not valid (there is nothing to check or export).
     const kind = { 'base/identity': 'base', 'base/collection': 'collection', 'base/partners': 'partners' }[name];
     try {

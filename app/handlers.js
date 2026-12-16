@@ -36,7 +36,7 @@ import { MISSING_CHOSEN_FOLDER_APP, PICKER_NOT_OPENED_APP, CHOICE_NOT_SAVED_APP 
 const DAMAGED_INIT = 'settings.json could not be read; choose a folder or use the default folder first';
 const NO_IDENTITY_FOLDER = 'That folder has other files in it and no angx identity. Choose an empty folder, or a folder you made with angx.';
 
-//: true only for a folder with something in it (hidden files count, as in) but no seed and no corestore.
+// true only for a folder with something in it (hidden files count, as in) but no seed and no corestore.
 // A folder that cannot be listed is not refused; the existing screens deal with it.
 function hasOnlyOtherFiles(folder) {
   let names;
@@ -181,6 +181,9 @@ export function createHandlers({
   // The base of a base folder (step 17.4.4): held in the main process. `onBaseMode` is told when a base was
   // opened, so that the window can take the size of a base screen (800 x 480).
   baseHold = createBaseHold({ showOpenDialog }), onBaseMode = () => {},
+  // Screens step: told, in the main process only, which identity or which base this window shows, so that
+  // the window title can say whose it is. Nothing of it goes to the page.
+  onTitle = () => {},
   // Restoring an identity from a backup (step D): held in the main process, which keeps the chosen folder
   identityHold = createIdentityHold({ showOpenDialog }),
   // The automatic sync (step 17.4e): held in the main process, which is the only place that gives one. With none
@@ -410,7 +413,9 @@ export function createHandlers({
       if (damaged) return { ok: true, state: 'settings-damaged' };
       // A missing default folder is normal on a first start; only a folder the user chose can be "missing".
       if (folder !== defaultFolder && folderStatus(folder) !== 'ok') return { ok: true, state: 'folder-missing', folder };
-      return service.appStatus(folder);
+      const reply = await service.appStatus(folder);
+      if (reply?.ok === true && typeof reply.identity === 'string') onTitle({ identity: reply.identity });
+      return reply;
     },
 
     'angx:init': async (clientType) => {
@@ -427,6 +432,7 @@ export function createHandlers({
       if (refusal) return refusal;
       const reply = cleanReply(await baseHold.act(folder, verb, fields));
       if (verb === 'open' && reply?.ok === true) onBaseMode();
+      if (reply?.ok === true && typeof reply.name === 'string') onTitle({ baseName: reply.name });
       return reply;
     },
 
@@ -879,7 +885,7 @@ export function createHandlers({
     // lines of the view are the command line's own (src/base-view.js); a Base ID in them is shown short, as in
     // the sheet.
     'angx:bases': async (action, index) => {
-      if (action !== 'list' && action !== 'open') return { ...REFUSED };
+      if (action !== 'list' && action !== 'open' && action !== 'witness-target') return { ...REFUSED };
       const { folder, refusal } = workFolder();
       if (refusal) return refusal;
       if (action === 'list') {
@@ -895,10 +901,16 @@ export function createHandlers({
         return { ok: false, error: NOTHING_CHANGED };
       }
       const got = await service.appBaseView(folder, baseIds[index]);
+      if (action === 'witness-target') {
+        // screens step (USER DECISION 5 B): the public Base ID for the witness form, only for a base the steward
+        // holds a slip from (the command line needs that slip to know the id is a base)
+        if (got.ok && got.slipHere === true) return { ok: true, baseId: baseIds[index] };
+        return { ok: false, error: NOTHING_CHANGED };
+      }
       return got.ok ? { ...got, lines: got.lines.map(shortIds) } : cleanReply(got);
     },
 
-    // The search tab (step 17.5b and the user's answers of 2026-12-01; it replaces `angx:query`): one channel, a
+    // The search tab (step 17.5b, and the user's answers of 2026-12-01; it replaces `angx:query`): one channel, a
     // fixed set of words. `run` turns the box and the three choices into the command line's own options and asks the
     // same code as `angx query`; the rows come back as numbers and lines, the node ids stay here. `open` shows one row
     // with the command line's `show node`; `replicate` puts that node on the list to replicate, only for a node that is
@@ -1008,7 +1020,7 @@ export function createHandlers({
       }
     },
 
-    // The places and slips (finding 5): by name, never by id or log name.
+    // The places and slips (a fix): by name, never by id or log name.
     'angx:places-view': async () => {
       const { folder, refusal } = workFolder();
       if (refusal) return refusal;

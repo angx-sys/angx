@@ -31,7 +31,7 @@ export function makeTerminalIo({ stdin, stdout }) {
     if (!stdin.isTTY) return ask(question);
     // Only one reader may hold the input while the hidden line is typed. A second one (the reader of `ask`) would
     // keep the same line and give it to the next question, so the next question would be answered at once with the
-    // old text (step 13.4, finding 9: found by a probe on a pseudo-terminal). It is made again by the next `ask`.
+    // old text (step 13.4, a fix: found by a probe on a pseudo-terminal). It is made again by the next `ask`.
     if (rl !== null) {
       rl.close();
       rl = null;

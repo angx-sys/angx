@@ -144,8 +144,8 @@ export function queryOwn(held, steward, ownIds, filters, options = {}) {
   return rows.sort((a, b) => (a.id < b.id ? -1 : 1));
 }
 
-// The replicated nodes that pass the same filters (step 17.3b.1 S3, user decision 1 A of 2026-11-29): listed
-// by id (since step S1: after the own nodes, before the reached ones). `replicated` is a Map of node id ->
+// The replicated nodes that pass the same filters (step 17.3b.1, S3, user decision 1 A of 2026-11-29): listed
+// by id (since step S1,: after the own nodes, before the reached ones). `replicated` is a Map of node id ->
 // blocks that the model was never given, so each is asked about as a node no hall holds: not reached, and no word
 // that counts.
 export function queryReplicated(held, steward, replicated, filters, options = {}) {
@@ -160,7 +160,7 @@ export function queryReplicated(held, steward, replicated, filters, options = {}
 
 // Text that came from a log or a peer is shown without control characters, so it cannot move the cursor, change
 // the terminal, flip the direction of a line (U+202A to U+202E, U+2066 to U+2069), hide characters (U+200B to
-// U+200F, U+FEFF) or end a line the terminal does not count (U+2028, U+2029). Step 16.8b, finding 4. The ranges
+// U+200F, U+FEFF) or end a line the terminal does not count (U+2028, U+2029). Step 16.8b, a fix. The ranges
 // are written by number: controls, DEL and C1; zero-width and direction marks; the line and paragraph
 // separators; the bidi embeddings and isolates; the byte order mark.
 const HIDDEN = [[0x00, 0x1f], [0x7f, 0x9f], [0x200b, 0x200f], [0x2028, 0x2029], [0x202a, 0x202e], [0x2066, 0x2069],

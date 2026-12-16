@@ -3,7 +3,7 @@ import { sign, verify } from './crypto.js';
 import { checkReceipt } from './witness-proof.js';
 import { checkSlip } from './slip.js';
 
-// The signatures inside an entry of a base's logs (step 15.3;; ENTRY-FORMAT 16.2 to 16.6 and 17.5). A peer
+// The signatures inside an entry of a base's logs (step 15.3; ENTRY-FORMAT 16.2 to 16.6 and 17.5). A peer
 // signs with its own node key, before the base writes; the label is part of the signed bytes, as in ENTRY-FORMAT
 // section 3: label + 0x00 + canonical(body), the body being the entry's own fields and never `seq`, `prev` or `ts`.
 // Only the base's own key writes the entry (src/log.js signs that). The declared word (`partners_length`,
@@ -14,9 +14,9 @@ import { checkSlip } from './slip.js';
 
 export const LINE_LABELS = Object.freeze({
   proposal: 'angx/line-proposal/v1',
-  proposal2: 'angx/line-proposal-2/v1', //, S9: the second peer of the proposer's base countersigns
+  proposal2: 'angx/line-proposal-2/v1', // S9: the second peer of the proposer's base countersigns
   accept: 'angx/line-accept/v1',
-  accept2: 'angx/line-accept-2/v1', //, S9: the second peer of the receiving base countersigns
+  accept2: 'angx/line-accept-2/v1', // S9: the second peer of the receiving base countersigns
   withdraw: 'angx/line-withdraw/v1',
   cut: 'angx/line-cut/v1',
   consent: 'angx/steward-consent/v1',
@@ -30,7 +30,7 @@ export function proposalBody(e) {
     type: 'line-proposal', from_base_id: e.from_base_id, to_base_id: e.base_id, proposer_node_id: e.proposer_node_id,
     proposer_home: e.proposer_home, cited_1: e.cited_1, cited_2: e.cited_2,
     own_cited_1: e.own_cited_1, own_cited_2: e.own_cited_2, proposer_real: e.proposer_real,
-    //: the acceptance of the earlier line this proposal remakes; left out when none,
+    // the acceptance of the earlier line this proposal remakes; left out when none,
     // so older proposals still check
     ...pick(e, ['replaces']),
   };
@@ -44,7 +44,7 @@ export function acceptBody(e) {
   };
 }
 
-//: a second peer countersigns the first peer's finished signature, so it signs that signature too.
+// a second peer countersigns the first peer's finished signature, so it signs that signature too.
 export function proposal2Body(e) {
   return {
     type: 'line-proposal-2', from_base_id: e.from_base_id, to_base_id: e.base_id, proposer_node_id: e.proposer_node_id,
@@ -152,7 +152,7 @@ export function checkLineProofs(body) {
       if (!lineSigOk(body.accepter_node_id, LINE_LABELS.accept, acceptBody(body), body.accepter_sig)) {
         return badSig('accepter_sig');
       }
-      //: the first peers' proofs come first, then the second peers' (proposal side, then acceptance side)
+      // the first peers' proofs come first, then the second peers' (proposal side, then acceptance side)
       if (!lineSigOk(body.proposer2_node_id, LINE_LABELS.proposal2, proposal2Body(body), body.proposer2_sig)) {
         return badSig('proposer2_sig');
       }

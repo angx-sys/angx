@@ -23,12 +23,12 @@ import { refreshReplicated } from '../src/client-refresh.js';
 import { plain } from '../src/query.js';
 import { rememberPass } from './answered-memory.js';
 import { loadHeld } from '../src/held-view.js';
-import { createReader, answerBase } from '../src/resolver.js';
+import { createReader, answerBase, baseFacts } from '../src/resolver.js';
 import { baseViewLines } from '../src/base-view.js';
 import { LogsTooLong, TOO_LONG_READ } from '../src/partners-facts.js';
 import { readForks } from '../src/held-logs.js';
 
-// What the init and status screens need from the core.
+// What the init and status screens need from the core (to).
 // Every function answers with a plain object: { ok: true,... } or { ok: false, error }.
 // The seed appears only in the reply to appInit, and never in an error message.
 
@@ -43,7 +43,7 @@ function inTurn(job) {
 // The one open store that sync and every action share (step 17.4e). It exists only while the client's sync hold
 // (app/sync-hold.js) has sync running for that folder; the default is none, and then every request opens and closes the
 // folder itself, as before. `shared` is { dir, store, around }: the store's close does nothing (the hold closes
-// it), and `around(job)` stops sync before a job that opens a second handle on a served drive  and
+// it), and `around(job)` stops sync before a job that opens a second handle on a served drive and
 // starts it again after. Only the client's main process sets it.
 let shared = null;
 export function setSharedStore(record) {
@@ -71,7 +71,7 @@ export function quietly(dir, job) {
 // An error text for the window when the data folder could not be opened: a sentence of its own for a moved or copied folder
 // and for a path under a file, otherwise the one plain sentence. Nothing of the core's or the system's words goes after it.
 function unusable(e) {
-  if (e instanceof LogsTooLong) return { ok: false, error: TOO_LONG_READ }; //: the approved read sentence alone
+  if (e instanceof LogsTooLong) return { ok: false, error: TOO_LONG_READ }; // the approved read sentence alone
   if (isMovedOrCopied(e)) return { ok: false, error: MOVED_OR_COPIED_APP };
   if (isPathUnderFile(e)) return { ok: false, error: PATH_UNDER_FILE_APP };
   if (isFolderHeld(e)) return { ok: false, error: FOLDER_HELD };
@@ -156,7 +156,7 @@ export function appNodeId(dir, name) {
   });
 }
 
-// The places view (finding 5 of the open items): the bases where a copy was left and the slips this folder holds, by
+// The places view (a fix of the open items): the bases where a copy was left and the slips this folder holds, by
 // name, never by id or log name. `visible` is true once there is anything to show; the window then offers the tab.
 export function appPlacesView(dir) {
   return inTurn(async () => {
@@ -181,6 +181,8 @@ export function appPlacesView(dir) {
       // 17.5d.2a: the names shown are cleaned (a slip's node can be one whose log another steward wrote)
       const named = async ({ body }) => ({
         ts: body.ts, nodeName: plain(await nodeNameOf(store, ownList, body.node_id)),
+        // screens step: the base that gave the slip, by its name (the short id when this folder does not hold it)
+        baseName: baseNameOf(dir, body.base_id),
       });
       return {
         ok: true,
@@ -223,7 +225,7 @@ export function appListNodes(dir) {
           logCheck: n.valid ? 'PASS' : 'FAILED',
         })),
       };
-      //: the window is told that a log is missing from a series, never which one. Absent when there is no gap.
+      // the window is told that a log is missing from a series, never which one. Absent when there is no gap.
       if ((await store.seriesGaps()).length > 0) reply.gap = true;
       return reply;
     } catch (e) {
@@ -317,7 +319,7 @@ export function appShowCopy(dir, id) {
   });
 }
 
-// Step S4 (finding 1 of the hand check): what "open" on a search row needs. An own node gives its log name (the
+// Step S4 (a fix of the review): what "open" on a search row needs. An own node gives its log name (the
 // window opens it with the same call as a click on [ operational ] or [ commons ]); any other node gives the read-only
 // copy view of a copy held here: a replicated copy as the core's check read it, or a log kept from a hall (kept only
 // when it checked: src/held-logs.js). Nothing is fetched, and the node's id goes no further than this function.
@@ -381,7 +383,7 @@ export function appShowNode(dir, name) {
     try {
       const { blocks, valid } = await store.readNode(name);
       if (blocks.length === 0) return { ok: false, error: 'node: is not registered' };
-      //: whether the node is in the library decides which button the node view offers. A damaged file
+      // (e): whether the node is in the library decides which button the node view offers. A damaged file
       // reads as no.
       const inLibrary = readLibrarySettings(dir).nodes.includes(store.nodeId(name));
       // the view itself is src/node-view.js, which the nodes of a room are shown with too (step 17.3b.2)
@@ -411,7 +413,7 @@ const REGISTER_KEYS = ['log', 'node_type', 'description', 'location', 'contact',
 export function appRegisterNode(dir, fields) {
   return inTurn(async () => {
     const answers = {};
-    // The answer to the library question: only "yes" or "no" counts, and it is never signed.
+    // The answer to the library question ((d)): only "yes" or "no" counts, and it is never signed.
     let library = null;
     if (fields !== null && typeof fields === 'object' && !Array.isArray(fields)) {
       for (const key of REGISTER_KEYS) if (Object.hasOwn(fields, key)) answers[key] = fields[key];
@@ -435,7 +437,7 @@ export function appRegisterNode(dir, fields) {
           reply.library = 'added';
         } catch (e) {
           if (e.code !== 'LIBRARY_DAMAGED') throw e;
-          reply.library = 'not-added'; // registered, and the settings could not be read 
+          reply.library = 'not-added'; // registered, and the settings could not be read ((f))
         }
       }
       if (library !== null) reply.libraryOn = readLibrarySettings(dir).on;
@@ -491,7 +493,7 @@ export function appLibraryView(dir) {
             shortKey: r.key.slice(0, 8),
             description: typeof r.description === 'string' ? plain(r.description) : r.description,
           })),
-          // The library key goes to the window only while the library is on; the core omits it when off.
+          // The library key goes to the window only while the library is on ((c)); the core omits it when off.
           ...(typeof v.key === 'string' ? { key: v.key } : {}),
         },
       };
@@ -527,7 +529,7 @@ export function appLibrarySetOn(dir, on) {
 }
 
 // Adds a node to the library or takes it out. The reply says whether the switch is on, which decides the note.
-// ---- the tab "replicated" (step 17.3b.3;;) ----
+// ---- the tab "replicated" (step 17.3b.3,;) ----
 // The window sends typed form text (a node id: public) or a row's number and one answer; never a key or a
 // path. Rows are
 // numbered by their place on the list to replicate. Every sentence is one that exists already (the replicate refusals,
@@ -656,7 +658,15 @@ export function appBaseView(dir, baseId) {
     }
     const answer = answerBase(view.held, 'self', baseId, { reader: createReader() });
     const lines = baseViewLines({ view, id: baseId, answer, now: Date.now() });
-    return { ok: true, name: plain(view.baseName(baseId)), lines };
+    // screens step: three plain facts for the buttons of the view; a slips file that cannot be read is no slip
+    const { peerHere, lineCount } = baseFacts(view.held, baseId, { reader: createReader() });
+    let slipHere = false;
+    try {
+      slipHere = readSlips(dir).some((s) => s.body.base_id === baseId);
+    } catch (e) {
+      if (!(e instanceof SlipsFileError)) throw e;
+    }
+    return { ok: true, name: plain(view.baseName(baseId)), lines, peerHere, lineCount, slipHere };
   });
 }
 
@@ -823,7 +833,7 @@ export function appPostSignal(dir, name, fields, attachment) {
       await store.checkSignal(name, { ...entry, ...STAND_IN_ATTACHMENT });
       const ready = prepareAttachment(attachment);
       if (!ready.ok) return { ok: false, error: ready.error };
-      //: a second handle on a drive that sync serves stalls, for the put and for the read that checks
+      // a second handle on a drive that sync serves stalls, for the put and for the read that checks
       // the file when the signal is written (checked by probe, 17.4e). So both are done with sync stopped around them.
       const refused = await quietly(dir, async () => {
         let stored;
@@ -958,7 +968,7 @@ export function appExportBackup(dir, destination) {
       if (saved > 0) {
         try { copyHeld(dir, destination); } catch { /* rebuilt at the next visit */ }
       }
-      //: with a gap the reply says so (never which log); without one it keeps exactly its old shape.
+      // with a gap the reply says so (never which log); without one it keeps exactly its old shape.
       // C2 (F19): the restore line names design files when the backup holds one, as the command line does (A27)
       const designs = result.written.some((w) => w.name.startsWith('ds/'));
       if (result.failed.length === 0) {

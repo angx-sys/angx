@@ -17,7 +17,7 @@ export function baseViewLines({ view, id, answer, now }) {
   if (answer.reached && answer.via.length >= 2) {
     lines.push(waySentence(answer.via.map((b) => plain(view.baseName(b)))));
   }
-  // finding 8: the base the steward said "not real" about is no longer a place the view starts from
+  // a fix: the base the steward said "not real" about is no longer a place the view starts from
   if (answer.notAStart) lines.push(NOT_A_START);
   for (const w of answer.words) {
     lines.push(wordLine({ about: 'base', word: w.word, by: plain(view.nodeName(w.witness)), steps: w.steps }));

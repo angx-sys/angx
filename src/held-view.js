@@ -1,10 +1,14 @@
 import { readHeldLogs, readHeldBase, heldBaseIds, readHeard, readForks } from './held-logs.js';
+import { readCopies, CopiesFileError } from './copies-file.js';
 
 // What a client holds, read back as one world for the walk (step 16.3): the node logs of this folder, the
 // node logs kept from the rooms it has left a copy in, the bases kept (identity, hall and lines) and the time each
 // base last answered. Nothing is fetched and nothing is trusted as it lies on disk: every log was checked when
-// read (src/held-logs.js). It judges nothing. Places come from the halls' own `added` entries, never from this
-// folder's copies.json, which is only what this steward says.
+// read (src/held-logs.js). It judges nothing. Places come from the halls' own `added` entries and, for this
+// steward's own view only, from this folder's copies.json: the steward's own record of the copies he left in person
+// (screens step, user decision 4 A of 2026-12-15). It is given to the model as a copy and a check-in at that base,
+// for a base this device holds and a node of this identity; it shapes only his own view and is never sent. A file
+// that cannot be read adds no place here (the places tab says so).
 // The steward of every own node is 'self' (as in src/line-commands.js); `held` is what src/partners-facts.js
 // describes.
 
@@ -41,10 +45,24 @@ export async function loadHeld(dir, store) {
     if (!nodes.has(got.nodeId)) replicated.set(got.nodeId, got.blocks);
   }
   const ownIds = own.map((n) => n.nodeId);
+  // the copies he left in person: one copy and one check-in at that base for each node of this identity
+  let recorded = [];
+  try { recorded = readCopies(dir); } catch (e) { if (!(e instanceof CopiesFileError)) throw e; }
+  const heldIds = new Set(bases.map((b) => b.id));
+  const copies = [];
+  const checkins = [];
+  for (const c of recorded) {
+    const mine = own.find((n) => n.name === c.node);
+    if (mine === undefined || !heldIds.has(c.base_id)) continue;
+    const session = `copy:${c.base_id}:${mine.nodeId}`;
+    if (copies.some((x) => x.session === session)) continue;
+    copies.push({ node: mine.nodeId, base: c.base_id, session });
+    checkins.push({ session, base: c.base_id, node: mine.nodeId });
+  }
   return {
     held: {
       bases, nodes: [...nodes.values()], stewards: Object.fromEntries(ownIds.map((id) => [id, 'self'])),
-      checkins: [], copies: [],
+      checkins, copies,
     },
     heard: readHeard(dir),
     // step 16.4: the ids of the logs (node, or a base's three logs) of which two versions were seen
@@ -54,7 +72,7 @@ export async function loadHeld(dir, store) {
     replicatedIds,
     baseName: (id) => names.get(id) ?? short(id),
     nodeName: (id) => registerOf(nodes.get(id) ?? replicated.get(id))?.description ?? short(id),
-    //: the log (operational or commons) a held node's register says, or null when none is held
+    // the log (operational or commons) a held node's register says, or null when none is held
     nodeLog: (id) => registerOf(nodes.get(id) ?? replicated.get(id))?.log ?? null,
   };
 }

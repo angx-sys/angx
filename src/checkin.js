@@ -15,7 +15,7 @@ import {
   ROOM_ONLY_LOCALS, ROOM_LOG_FAILED,
 } from './room-wire.js';
 
-// The client side of a base's room (step 13.5; A1 to A4; ENTRY-FORMAT section 14). The client connects
+// The client side of a base's room (step 13.5; A1 to A4, (g); ENTRY-FORMAT section 14). The client connects
 // to
 // the base over a secret-stream, so the base learns the node's key from the handshake itself: `keyPair` is the node's
 // own signing key pair. `nodeId`, if given, is only a claim that the base compares with that key; it can never replace
@@ -91,7 +91,7 @@ export async function checkIn({
   const deliver = (frame) => { const next = waiting.shift(); if (next) next(frame); };
   const end = () => { ended = true; while (waiting.length) waiting.shift()({ t: 'closed' }); };
   noise.on('close', end);
-  // Resolves when the connection ends, whoever ended it (step 14A.2: the CLI says line 26 then).
+  // Resolves when the connection ends, whoever ended it (step 14A.2: the CLI says then).
   const whenClosed = new Promise((resolve) => (noise.destroyed ? resolve() : noise.once('close', resolve)));
 
   const ownId = Buffer.from(keyPair.publicKey).toString('hex');
@@ -140,8 +140,8 @@ export async function checkIn({
       const slip = answer.slip;
       if (!checkSlip(slip, slip?.body?.base_id) || slip.body.node_id !== ownId) return give(closed());
       slipBase = slip.body.base_id;
-      // the first frame after the slip, always, and the only stamp request 
-      // step 16.8b (part 6 finding 2): a "not real" about a node cites that node's hall entry at the stamping base, so
+      // the first frame after the slip, always, and the only stamp request
+      // step 16.8b (part 6 a fix): a "not real" about a node cites that node's hall entry at the stamping base, so
       // its fingerprint is known only when the base is: `stampFor` may be a function of the slip's Base ID, called once
       // now, before the one stamp request. It gives 64 hex characters, or throws and the check-in ends with the error.
       let stampFingerprint = stampFor;
@@ -361,9 +361,9 @@ function connection({
       }
       out.send(frame);
       const first = await waitFor(copyWaitMs);
-      //: the room of a retired base takes no copy of a node it does not hold
+      // the room of a retired base takes no copy of a node it does not hold
       if (first.t === 'refused' && first.why === 'retired') throw new RoomError('retired', RETIRED_COPY);
-      //: a full room, or the limit on new copies an hour (the answer may also come after `copy-ok`, from
+      // a full room, or the limit on new copies an hour (the answer may also come after `copy-ok`, from
       // the check of the size before any block)
       const capped = (answer) => {
         if (answer.t !== 'refused') return;
@@ -379,7 +379,7 @@ function connection({
       return { left: done.left, evidence: done.evidence, designs: done.designs ?? [] };
     },
     // The node logs of this base's hall and of the witnesses behind them, for a client that holds a copy here (step
-    // 15A.2 S1 B). Resolves with a Map of node id -> blocks, each log checked against its own node id; a log that
+    // 15A.2, S1 B). Resolves with a Map of node id -> blocks, each log checked against its own node id; a log that
     // does not check is left out. Rejects with 'log-failed' when the base refuses, ends, or says something unexpected.
     async hallLogs() {
       const failed = () => new RoomError('log-failed', LOG_FAILED);
@@ -453,7 +453,7 @@ function connection({
         noise.once('close', () => resolve(null));
       });
     },
-    // ---- the Steward Sig of a consent-required node (step 15A.2 OD2) ----
+    // ---- the Steward Sig of a consent-required node (step 15A.2, OD2) ----
     // The pair of "real" the base would use for this node, as { real_1, real_2 }, or null when the node waits for no
     // consent. Resolves; rejects with the unreachable sentence when the connection ends.
     async consentOffer() {
@@ -571,7 +571,7 @@ function connection({
 
 // The logs to send when `name` (one of the steward's own nodes) is left in a room: the node's own log, and every log
 // the
-// client holds that carries a witness entry about this node, "real" and "not real" alike. A held witness log
+// client holds that carries a witness entry about this node, "real" and "not real" alike ((g)). A held witness log
 // is a replicated log or another node of this identity. Witness logs carry no key check and are evidence only. The
 // returned cores are open: call close when done.
 export async function logsToLeave(store, name) {

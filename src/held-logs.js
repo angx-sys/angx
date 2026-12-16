@@ -6,7 +6,7 @@ import path from 'node:path';
 import { blockFromBytes, verifyEntries } from './log.js';
 import { makeProof, noteFork, readForkFolder } from './fork-proof.js';
 
-// The node logs a client keeps from the rooms it has left a copy in (step 15A.2 S1 B): the logs of a base's hall
+// The node logs a client keeps from the rooms it has left a copy in (step 15A.2, S1 B): the logs of a base's hall
 // and of the witnesses behind them, public logs only. One file for each log in held/ inside the data folder, whole and
 // user-only: { "blocks": [<hex of each block>] }. Local only: never served to anyone; since step 17.3b.1
 // it goes into a backup (`copyHeld`) and is refreshed by key (src/hall-refresh.js); it is also rebuilt from
@@ -90,7 +90,7 @@ export function readHeldLogs(dir) {
   return found;
 }
 
-// The identity and collection logs of the bases a client has visited (step 15A.3a, finding 28 of the user's run): the
+// The identity and collection logs of the bases a client has visited (step 15A.3a, a fix of the user's run): the
 // home hall question compares the halls of every base where a copy was left, and the other bases' halls are not
 // reachable from the base being visited. Public logs only, local only, one file for each base in held/bases/, whole and
 // user-only: { "identity": [<hex>], "collection": [<hex>] }. Nothing here is trusted as it lies on disk: the identity
@@ -99,7 +99,7 @@ export function readHeldLogs(dir) {
 const BASES_DIR = 'bases';
 const baseFileOf = (dir, baseId) => path.join(folderOf(dir), BASES_DIR, `${baseId}.json`);
 
-// Step 16.3 (; user decision 2 A of 2026-11-21): the partner log is kept too, when the caller has it, because
+// Step 16.3 (user decision 2 A of 2026-11-21): the partner log is kept too, when the caller has it, because
 // the walk reads the lines in it; it is checked against the partners id the identity entry names. A file saved
 // without one reads back with an empty partner log, and a later save without one keeps what was kept. A shorter
 // partner log never replaces a longer one.

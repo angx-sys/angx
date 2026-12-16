@@ -1,5 +1,5 @@
 /* visual language, with the user's colour and type tokens (design sheet approved 2026-10-17):
-   near-black canvas, monospace, hairline borders, no shadows. Classes only; the page has no inline style. */
+ near-black canvas, monospace, hairline borders, no shadows. Classes only; the page has no inline style. */
 :root {
   --bg: #0f0f0f;
   --bg-panel: #161616;
@@ -22,7 +22,7 @@
 
 html, body { margin: 0; background: var(--bg); color: var(--text); font-family: 'Courier New', Courier, monospace; font-size: 13px; line-height: 1.5; }
 /* The window has one fixed size: the page is exactly as tall as the window and only the working area (main) scrolls,
-   so the header, the footer and the error line always stay in view. */
+ so the header, the footer and the error line always stay in view. */
 body { height: 100vh; display: flex; flex-direction: column; }
 header { flex: none; padding: 10px 20px; border-bottom: 1px solid var(--border); }
 .wordmark { color: var(--amber); font-size: 16px; letter-spacing: 0.05em; }
@@ -44,7 +44,7 @@ button.plain { color: var(--text-dim); border-color: var(--border-mid); }
 button.small { font-size: 11px; padding: 1px 8px; margin: 0 0 0 6px; color: var(--text-dim); border-color: var(--border-mid); }
 button:disabled { opacity: 0.35; cursor: default; }
 /* F29 (user 2026-12-12): every enabled button shows when the pointer is on it, on every screen. A node row keeps its own
-   hover (.openrow below). */
+ hover (.openrow below). */
 button:not(:disabled):not(.noderow):hover { background: rgba(200, 146, 42, 0.14); border-color: var(--amber); }
 button.plain:not(:disabled):hover, button.small:not(:disabled):hover { border-color: var(--amber-dim); color: var(--amber); }
 .buttons { margin-top: 12px; }
@@ -56,13 +56,13 @@ button.plain:not(:disabled):hover, button.small:not(:disabled):hover { border-co
 .choice .grey { display: block; }
 
 /* Step 17.1f: the seed is drawn big and well spaced (22px, 0.14em between characters), on the seed screen and in the
-   retype boxes, so that it can be copied onto paper without mistakes. */
+ retype boxes, so that it can be copied onto paper without mistakes. */
 .seed { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; max-width: 720px; margin: 0 0 16px; }
 .group { padding: 12px 14px; font-size: 22px; line-height: 1.4; background: var(--bg-panel); border: 1px solid var(--border-mid); }
 .group .n { display: block; color: var(--text-faint); font-size: 10px; }
 .group .digits { color: var(--amber); letter-spacing: 0.14em; }
 /* The seed screen is print-only: its grid cannot be selected. The retype boxes are typed into, so they are
-   the one place inside the grid where text can be selected. */
+ the one place inside the grid where text can be selected. */
 .seed { user-select: none; -webkit-user-select: none; }
 .seed input { user-select: text; -webkit-user-select: text; }
 .group input.digits { display: block; width: 100%; box-sizing: border-box; padding: 0; margin: 0; background: transparent; border: 0; outline: none; font: inherit; }
@@ -73,12 +73,20 @@ button.plain:not(:disabled):hover, button.small:not(:disabled):hover { border-co
 .foot { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 20px; border-top: 1px solid var(--border); background: var(--bg-panel); color: var(--text-dim); font-size: 11px; }
 .path { word-break: break-all; }
 .foot .small { flex: none; white-space: nowrap; }
+/* Screens step (the structure rule): what just happened is amber text, no frame; green is for real verification only */
+.happened { color: var(--amber); }
+/* the details of a search result stand inside the frame of its row (screens step, a fix): the wrap has the frame */
+.srowwrap { margin: 0 0 6px; max-width: 900px; background: var(--bg-row); border: 1px solid var(--border); }
+.srowwrap > .srow { margin: 0; max-width: none; background: none; border: 0; }
+.srowinner { margin: 0; padding: 0 12px 10px; }
+.srowinner .micro { margin: 14px 0 6px; }
+.srowinner .dtbox { border: 0; background: none; padding: 0; margin: 0; max-width: none; }
 .errorline { flex: none; padding: 8px 20px; border-top: 1px solid var(--red); color: var(--red-text); font-size: 12px; }
 .errorline.note { border-top-color: var(--green); color: var(--green-text); } /* H2: the green result of a backup */
 
 /* The ready screen (step 7d). The tab row is the first thing inside main, so negative margins let it span the window. */
 /* 17.6 B3: will-change gives the row grey text smoothing, so no tab shows colour fringes on its brackets (checked by
-   probe); the row wraps in a narrow window, so the right side is not cut off. */
+ probe); the row wraps in a narrow window, so the right side is not cut off. */
 .tabs { position: sticky; top: -20px; z-index: 2; background: var(--bg); display: flex; flex-wrap: wrap; will-change: transform; justify-content: space-between; align-items: center; margin: -20px -20px 20px; padding: 0 20px; border-bottom: 1px solid var(--border); }
 .tabrow { display: flex; }
 .tab { margin: 0 14px 0 0; padding: 10px 0 8px; border: none; border-bottom: 2px solid transparent; color: var(--text-dim); letter-spacing: 0.03em; }
@@ -88,7 +96,7 @@ button.plain:not(:disabled):hover, button.small:not(:disabled):hover { border-co
 .viewhead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
 .viewhead .micro { margin: 0; }
 
-.nodelist { max-width: none; } /*: the list, the node view and the forms use the full working width */
+.nodelist { max-width: none; } /* the list, the node view and the forms use the full working width */
 .listhead, .noderow { display: grid; grid-template-columns: 90px 120px 1fr 260px 70px 120px; gap: 12px; align-items: baseline; }
 .listhead { padding: 0 12px 6px; border-bottom: 1px solid var(--border); color: var(--text-faint); font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; }
 .noderow { margin-top: 6px; padding: 8px 12px; background: var(--bg-panel); border: 1px solid var(--border); }
@@ -101,10 +109,10 @@ button.plain:not(:disabled):hover, button.small:not(:disabled):hover { border-co
 .empty p:last-child { margin-bottom: 0; }
 
 /* The Register Node form (step 7f, design sheet approved 2026-10-17). Boxes wrap by words and grow with their text;
-   a description box starts two lines high and the others one line high. */
-.regform { max-width: 700px; }
-/* 17.6 (user, 2026-12-07): the Post Signal form is as wide as the register form */
-.regform.postform { max-width: 700px; }
+ a description box starts two lines high and the others one line high. */
+/* (screens step): a fixed width, so a box is as wide empty as chosen; the menu and the field fill it */
+.regform, .regform.postform { width: 700px; max-width: 100%; }
+.rf, .menu { width: 100%; }
 .rf { margin: 0 0 11px; }
 .rfhead { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 3px; }
 .rflabel { color: var(--text-dim); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
@@ -150,7 +158,7 @@ button.chosen { background: rgba(200, 146, 42, 0.12); border-color: var(--amber)
 .good { color: var(--green-text); }
 
 /* The openable node rows and the node view (step 8h1, final design sheet 8b). A row is a real button that looks
-   like the row; the quiet tag is dim grey, never red; the signal type tones colour the word only. */
+ like the row; the quiet tag is dim grey, never red; the signal type tones colour the word only. */
 button.noderow { width: 100%; box-sizing: border-box; margin: 6px 0 0; padding: 8px 12px; text-align: left; font: inherit; letter-spacing: normal; color: var(--text); background: var(--bg-panel); border: 1px solid var(--border); }
 .openrow { cursor: pointer; }
 .openrow:hover { border-color: var(--amber-dim); }
@@ -163,7 +171,7 @@ button.noderow { width: 100%; box-sizing: border-box; margin: 6px 0 0; padding: 
 
 .nv { max-width: none; }
 /* The "post signal" button at the right of the node view's top row ends on the shared right edge; the list's own top row is not
-   touched (step 9h1). */
+ touched (step 9h1). */
 .nv .viewhead button { margin-right: 0; }
 .back { margin: 0; padding: 1px 8px; font-size: 11px; color: var(--text-dim); border-color: var(--border-mid); }
 .headline { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 14px; }
@@ -210,7 +218,7 @@ button.noderow { width: 100%; box-sizing: border-box; margin: 6px 0 0; padding: 
 }
 
 /* Export and import (step 10.6 and 10.7, the approved sheet export-import-10-2.html): the two backup buttons in the tab row,
-   and the red blocks. Dimming reuses.locked and the disabled-button rule. */
+ and the red blocks. Dimming reuses.locked and the disabled-button rule. */
 .tabright { display: flex; align-items: center; }
 .tabright .idshort { margin-left: 16px; }
 .bblock { border: 1px solid var(--red); padding: 10px 14px; margin: 0 0 14px; }
@@ -220,7 +228,7 @@ button.noderow { width: 100%; box-sizing: border-box; margin: 6px 0 0; padding: 
 .bblock button.small { margin: 8px 0 0; }
 
 /* The folder question (step 6.6i, the approved sheet folder-question-6-4.html): a hairline box above the dimmed screen. yes and
-   no are two plain buttons; the folder is drawn in its own row and wraps by words. */
+ no are two plain buttons; the folder is drawn in its own row and wraps by words. */
 .pickq { border: 1px solid var(--border-mid); background: var(--bg-panel); padding: 12px 16px; margin: 0 0 14px; }
 .pqhead { color: var(--text-dim); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; margin: 0 0 8px; }
 .pqask { color: var(--text); margin: 0 0 6px; }
@@ -229,10 +237,12 @@ button.noderow { width: 100%; box-sizing: border-box; margin: 6px 0 0; padding: 
 .pickq .buttons { margin-top: 8px; }
 
 /* The library (step 9.9, the approved sheet 9.9-visual.html): the second heading of the Library tab is spaced from the part
-   above it; a replicated row is a short key and a description; the two buttons of the node view are two separate buttons with
-   the 8px gap that "register" and "cancel" have, the last one on the shared right edge. */
+ above it; a replicated row is a short key and a description; the two buttons of the node view are two separate buttons with
+ the 8px gap that "register" and "cancel" have, the last one on the shared right edge. */
 .micro.spaced { margin-top: 22px; }
-/* The library key row (step 9.10): the label, the key in full (it wraps, it is never cut), the small button. */
+/* screens step (a fix): every heading below the first of a panel has space above it */
+#panel > .micro:not(:first-child), .nv > .micro:not(:first-child) { margin-top: 22px; }
+/* The library key row (step 9.10, (c)): the label, the key in full (it wraps, it is never cut), the small button. */
 .keyrow { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0 0 14px; }
 .keylabel { color: var(--text-dim); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
 .keytext { color: var(--amber); word-break: break-all; user-select: all; }
@@ -248,7 +258,7 @@ button.noderow { width: 100%; box-sizing: border-box; margin: 6px 0 0; padding: 
 .sbox::placeholder { color: var(--text-faint); }
 
 /* A base screen (step 17.4.4, the sheet 17.4-S1): 800 x 480, the type larger for a 7-inch screen and a clear gap between
-   groups. The code is readable from a step away. Nothing here changes the screens of a steward. */
+ groups. The code is readable from a step away. Nothing here changes the screens of a steward. */
 main.basemode { font-size: 18px; line-height: 1.4; padding: 14px 24px; }
 main.basemode p { margin: 0 0 14px; }
 main.basemode .grey { font-size: 16px; }
@@ -266,14 +276,14 @@ main.basemode .slabel { font-size: 16px; }
 .sarea { resize: none; }
 .rowbuttons { margin-left: auto; display: flex; gap: 6px; }
 /* 17.6 B3 (F15): the buttons of a row never wrap, a pair sits in two columns of one width in every row, and the text
-   takes what is left and wraps */
+ takes what is left and wraps */
 .rowbuttons button { white-space: nowrap; }
 .rowbuttons:has(button + button) button { min-width: 14em; }
 .srow:has(.rowbuttons) > span:first-child { flex: 1 1 0; min-width: 0; }
 .buttons + .srow { margin-top: 18px; }
 .sigrow + p.error { margin-top: 14px; }
 /* 17.6 B4: a heading row whose button ends where the open buttons of the rows end; a slip row; the labels of the
-   search choices, with the same space above and below */
+ search choices, with the same space above and below */
 .sechead { display: flex; justify-content: space-between; align-items: center; max-width: 913px; margin: 22px 0 10px; } /* a row is 926px wide with its border and padding; its buttons end 13px inside */
 .sechead .micro { margin: 0; }
 .sliprow .sliptime { margin-left: auto; color: var(--text-dim); font-size: 12px; white-space: nowrap; }
@@ -294,11 +304,16 @@ main.basemode .switchrow { max-width: 640px; box-sizing: border-box; }
 main.basemode .buttons + .grey { margin-top: 25px; }
 .dtable th { white-space: nowrap; }
 .buttons + .dtbox { margin-top: 18px; }
+/* screens step (a fix): the witness table with the columns witness, word, where (and meaning): the name wraps, the word and the
+ place stay on one line, the meaning takes the rest and wraps by words */
+.dtable.dtwit td:first-child, .dtable.dtwit th:first-child { padding-right: 24px; }
+.dtable.dtwit td:nth-child(2), .dtable.dtwit th:nth-child(2), .dtable.dtwit td:nth-child(3), .dtable.dtwit th:nth-child(3) { padding-right: 24px; white-space: nowrap; }
+.dtable.dtwit td:nth-child(4) { white-space: normal; }
 .dtable.dtwitness td:first-child, .dtable.dtwitness th:first-child { white-space: nowrap; }
 .dtable.dtwitness td:nth-child(2), .dtable.dtwitness th:nth-child(2) { padding-right: 32px; white-space: nowrap; }
 .patbox .dtbox { border: 0; background: none; padding: 0; margin: 0 0 10px; max-width: none; }
 /* 17.7 (S7.1): the gap after DOMAIN and after OPEN TO POINTERS is the same, about 30 px: the widest word "connectivity"
-   (13 px, about 94 px) in 124 px, the head OPEN TO POINTERS (11 px with its letter spacing, about 120 px) in 150 px */
+ (13 px, about 94 px) in 124 px, the head OPEN TO POINTERS (11 px with its letter spacing, about 120 px) in 150 px */
 .dtable.dtdesign { table-layout: fixed; }
 .dtable.dtdesign th:nth-child(2) { width: 124px; }
 .dtable.dtdesign th:nth-child(3) { width: 150px; }
@@ -335,7 +350,9 @@ main.basemode .buttons + .grey { margin-top: 25px; }
 /* H1: the menus the client draws for the type fields: the button and the options wrap, so the whole text can be read */
 .menu { position: relative; }
 .menubtn { display: block; width: 100%; box-sizing: border-box; margin: 0; padding: 6px 10px; text-align: left; white-space: normal; overflow-wrap: anywhere; background: var(--bg-panel); color: var(--text); border: 1px solid var(--border-mid); font: inherit; letter-spacing: 0; }
-.menubtn.empty { color: var(--text-faint); }
+/* screens step (a fix): the class "empty" also names the frame of an empty list (max-width 560px, padding 24px, dashed);
+ the empty type box is a menu button and takes none of that, so it is as wide as the box with a chosen value */
+.menubtn.empty { color: var(--text-faint); max-width: none; padding: 6px 10px; border: 1px solid var(--border-mid); }
 .menubtn.bad { border-color: var(--red); }
 .menubtn::after { content: ' \25BE'; color: var(--text-dim); }
 .menulist { position: absolute; z-index: 5; left: 0; right: 0; margin: 2px 0 0; padding: 0; list-style: none; max-height: 280px; overflow-y: auto; background: var(--bg-panel); border: 1px solid var(--amber-dim); }

@@ -6,7 +6,7 @@ import { deriveLibrary } from './derivation.js';
 import { ownCore } from './own-core.js';
 import { readLibrarySettings, writeLibrarySettings } from './library-settings.js';
 
-// The library (to (e), (i), ENTRY-FORMAT section 11): a Hyperbee in its own Hypercore,
+// The library ((c) to (e), (d), (i), ENTRY-FORMAT section 11): a Hyperbee in its own Hypercore,
 // one line for each node on it: the node id as key and the node's signed claim as value, both strict lowercase
 // hex. It is rebuildable data and is not signed as a whole. Nothing read from a library is trusted until its
 // claim checks, and a library never feeds a log result: it is only a list of node ids.
@@ -21,7 +21,7 @@ import { readLibrarySettings, writeLibrarySettings } from './library-settings.js
 export const MAX_LINES = 10000; // the most lines a reader looks at; more is refused, not cut (step 9.7, decision 8)
 // The most bytes a reader downloads from one library: 16 MiB. An honest library of 10,000 lines measured 3,392,843
 // bytes (339 for each line, 2026-10-26), so this is about five times that. A few lines with huge blocks stay under
-// the line cap, so the size is checked as well.
+// the line cap, so the size is checked as well ((c)).
 export const MAX_BYTES = 16 * 1024 * 1024;
 
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -72,7 +72,7 @@ function newBee(core, readonly) {
 
 // Reads every line of a Hyperbee whose blocks are all held here, and keeps the lines whose claim checks. Never throws:
 // a core that is not a Hyperbee, or has a block it cannot decode, gives problem 'unreadable'.
-//   { lines: [{ nodeId, claim }] in key order, skipped: lines that did not check, problem }
+// { lines: [{ nodeId, claim }] in key order, skipped: lines that did not check, problem }
 // problem: null, 'too-large' (more than maxLines), 'no-lines-checkable' (lines, none of which check) or 'unreadable'.
 async function readLines(bee, libraryKeyHex, maxLines) {
   try {
@@ -266,7 +266,7 @@ export async function openForeignLibrary(corestore, keyHex) {
           doneFinding();
         }
         await within(core.update({ wait: true }), timeoutMs);
-        // A peer that holds this core and has no block of it is a library that is served and has no line;
+        // A peer that holds this core and has no block of it is a library that is served and has no line ((i));
         // no such peer means nobody served it (checked by probe, 2026-10-26).
         if (core.length === 0) return none(core.peers.length > 0 ? 'empty' : 'not-available');
         if (core.length > maxLines + 1) return none('too-large');

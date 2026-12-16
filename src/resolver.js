@@ -46,7 +46,7 @@ export function answerAbout(held, reader, node) {
   };
 }
 
-// ---- step 16.2, B (; reviewer, technical) ----
+// ---- step 16.2, B (reviewer, technical) ----
 
 // What state the held logs are in: the length and the last block of every log, and the plain lists beside them. Two
 // held states with the same fingerprint give the same model, so a model is built once per refresh of the held logs.
@@ -120,7 +120,7 @@ const DAY = 24 * 3600 * 1000;
 const builtOf = (held, reader) => (reader === undefined || reader === null ? resolve(held) : reader.model(held));
 const modelOf = (held, reader) => builtOf(held, reader).model;
 
-// The walk of one viewer (`steward`): from the places that are still starts  along the standing lines, the
+// The walk of one viewer (`steward`): from the places that are still starts along the standing lines, the
 // shortest way, each base once, the way taken shown. `answering` are the bases that answered this time; `heard` maps
 // a base to the time (milliseconds, the viewer's own clock) of the last answer from it. A base that did not answer is
 // read from the last copy of its logs the viewer holds ("last-copy", with the days since, or none if never heard
@@ -194,6 +194,19 @@ export function answerNode(held, steward, node, options = {}) {
   const way = model.walk(starts).get(status.base);
   const why = model.whyHall(node, status.base);
   return { reached: true, base: status.base, steps: status.steps, via: way.via, why, shown, warnings, words };
+}
+
+// Screens step (USER DECISION 1 A): what the base view of the client needs to know about the steward at one base.
+// `peerHere`: one of the steward's own nodes has this base as its home hall and sits in its hall now (the word "peer",
+// W1; the model decides, nothing new is judged here). `lineCount`: the standing lines this
+// base has. A pure reading.
+export function baseFacts(held, base, options = {}) {
+  const model = modelOf(held, options.reader);
+  const own = Object.entries(held.stewards ?? {}).filter(([, who]) => who === 'self').map(([id]) => id);
+  const peerHere = own.some((id) => model.homeHall(id) === base && model.sitsInHall(id, base));
+  let lineCount = 0;
+  for (const way of model.walk([base]).values()) if (way.steps === 1) lineCount += 1;
+  return { peerHere, lineCount };
 }
 
 // One answer about one base: where it is on the walk, the words about it from halls the viewer reaches (decision

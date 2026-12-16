@@ -41,7 +41,7 @@ export function readCopies(dir) {
   return list;
 }
 
-// Starts a new, empty list beside a damaged one: the damaged copies.json is renamed beside itself, to a
+// Starts a new, empty list beside a damaged one (N5): the damaged copies.json is renamed beside itself, to a
 // new name with the date (`copies.json.damaged-<date>`, and `-2`, `-3` if that name is taken), nothing is deleted,
 // and an empty list is written.
 // Refuses, and changes nothing, unless the file is there and cannot be read.

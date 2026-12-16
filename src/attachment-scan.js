@@ -1,17 +1,17 @@
-// The scan for hidden details in an attached picture (ENTRY-FORMAT section 12). A plain walk through the
+// The scan for hidden details in an attached picture ((h), ENTRY-FORMAT section 12). A plain walk through the
 // segments or chunks of the file, no library. The kind of file is decided by its first bytes, never by its name.
 // scanAttachment(bytes) returns { kind, verdict }:
-//   kind     'jpeg', 'png', 'webp', 'heif' (HEIC, HEIF or AVIF) or 'other'
-//   verdict  'unsupported' a HEIC, HEIF or AVIF picture: refused, it cannot be cleaned here (step 10.4b)
-//            'hidden'      the file carries Exif, XMP or an APP13 segment (JPEG), eXIf, tEXt, iTXt or zTXt (PNG),
-//                          EXIF or XMP (WebP)
-//            'unreadable'  the file starts like one of the three kinds but cannot be read to its end (fails closed)
-//            'clean'       one of the three kinds, read to its end, nothing from the list found
-//            'not-checked' any other kind of file; nothing was looked at
+// kind 'jpeg', 'png', 'webp', 'heif' (HEIC, HEIF or AVIF) or 'other'
+// verdict 'unsupported' a HEIC, HEIF or AVIF picture: refused, it cannot be cleaned here (step 10.4b)
+// 'hidden' the file carries Exif, XMP or an APP13 segment (JPEG), eXIf, tEXt, iTXt or zTXt (PNG),
+// EXIF or XMP (WebP)
+// 'unreadable' the file starts like one of the three kinds but cannot be read to its end (fails closed)
+// 'clean' one of the three kinds, read to its end, nothing from the list found
+// 'not-checked' any other kind of file; nothing was looked at
 // cleanAttachment(bytes) copies a JPEG, PNG or WebP without exactly the blocks the scan finds as hidden (step 10.4b).
 // 'hidden' is only said after the whole file was read to its end, so a file with hidden data and bytes after its end is
 // 'unreadable' (S12), never 'hidden' (10.5b, M2).
-// Only the kinds and markers of are looked for. Other hidden data is not checked.
+// Only the kinds and markers of (h) and (c) are looked for. Other hidden data is not checked.
 // The end of the picture is the end of the file: any byte after the JPEG end marker, the PNG IEND chunk or the WebP
 // size (and its one padding byte) makes the file 'unreadable', because a second picture could hide there.
 

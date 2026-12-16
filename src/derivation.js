@@ -44,7 +44,7 @@ export function deriveSigner(seedBuffer, name) {
 // The one sentence for a node id that is not 64 lowercase hex characters (the strict form of ENTRY-FORMAT section 6).
 export const NOT_A_NODE_ID = 'not a valid node id: it must be exactly 64 lowercase hex characters';
 
-// The Hypercore key of a core whose only signer is `nodeIdHex`: the hash of the manifest, version 1.
+// The Hypercore key of a core whose only signer is `nodeIdHex` ((a)): the hash of the manifest, version 1.
 // Hypercore.key is Hypercore's own public function (hypercore 11.39.0, index.js 133); Corestore uses it for the same
 // manifest (corestore 7.15.0, index.js 709-720). Pure calculation: no store and no network.
 export function logKeyFromNodeId(nodeIdHex) {

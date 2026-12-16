@@ -109,7 +109,7 @@ async function refreshBase(dir, id, { fetchLog, stopped }) {
     fetchLog('collection', named.collection_node_id), fetchLog('partners', named.partners_node_id),
   ]);
   if (!collection.ok || !partners.ok || stopped()) return null;
-  // the base itself answered just now: its time is noted in heard.json (step 17.5b decision 1)
+  // the base itself answered just now: its time is noted in heard.json (step 17.5b, decision 1)
   const saved = saveHeldBase(dir, id, identity, collection.blocks, { partners: partners.blocks, answered: true });
   return saved.kept ? { name: named.name } : null;
 }
@@ -138,7 +138,7 @@ export async function refreshHalls(dir, store, {
   let nodes = 0;
   for (let round = 0; round < rounds && !stopped(); round++) {
     let view = await loadHeld(dir, store);
-    //: logs over the model's limit end the pass here, before anything is asked; the caller tells it
+    // logs over the model's limit end the pass here, before anything is asked; the caller tells it
     let walk;
     try {
       walk = walkFrom(view.held, 'self', { heard: view.heard });

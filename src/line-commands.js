@@ -21,13 +21,13 @@ import { plain } from './query.js';
 // ask for a yes. Only what is drawn goes through it: ids, citations, signatures, and every value that is
 // compared, signed or written are never changed.
 
-// The `line` commands of a steward (step 15A.2; OD1 A and OD4 A S2 A): propose a line at the base
+// The `line` commands of a steward (step 15A.2; OD1 A and OD4 A, S2 A): propose a line at the base
 // the steward is checked in at, and see who waits there. One check-in. What the proposal rests on (the logs of
 // both bases and of the nodes it cites) comes from what this device already holds: the home base's logs from
 // the visit that wrote the home hall, the logs of this base's hall from the check-in itself
 // (src/steward-checkin.js, src/held-logs.js). The client picks the set that the rules accept, shows it with
 // names, and asks once for the whole bundle (OD4 A). The sentences are
-// WORDING.md; the writer's refusals are, printed as the library gives them.
+// WORDING.md (block D) and; the writer's refusals are and, printed as the library gives them.
 
 const LINE_NEEDS = 'line needs propose, pending, accept, cosign, withdraw or cut.'; // U13 (user 2026-11-26)
 // U1 to U8 (user 2026-11-26, as written): the sentences of the file flow of the two peers per side
@@ -43,7 +43,7 @@ const ACCEPTANCE_NOT_SIGNED_YET = 'The second peer has not signed this file yet.
 const ACCEPTANCE_SECOND_SAVED = 'The second signature is saved. '
   + 'The first accepter writes the line with this file.'; // U7
 const ALREADY_SIGNED = 'This file already has a second signature. Nothing was changed.'; // U8
-// Step 16.7 (finding 16, USER DECISION 2): a line counts for a reader only when the home base holds the proposer's
+// Step 16.7 (a fix, USER DECISION 2): a line counts for a reader only when the home base holds the proposer's
 // log with the "real" the line rests on, and a copy left earlier is older than the log now. Wording approved by the
 // user (2026-11-23).
 // W-a
@@ -60,7 +60,7 @@ const HERE_SIDE_MISSING = 'This device does not hold the logs this line rests on
 const SUMMARY = 'You are about to propose a line between these two bases:';
 const QUESTION = 'Propose this line? Type view <number> to look at a proof in full, or yes or no: ';
 const NOT_PROPOSED = 'No line was proposed.';
-//, user 2026-11-26: C1 to C4, C6 and C7 (C6 as the user changed it); C5 is SENTENCES.S19 (src/partners.js)
+// user 2026-11-26: C1 to C4, C6 and C7 (C6 as the user changed it); C5 is SENTENCES.S19 (src/partners.js)
 // C1
 const PROPOSAL_SAVED = 'The proposal is signed and saved. A second peer of your base must sign it at your home base.';
 // C2
@@ -311,7 +311,7 @@ async function linePropose(dir, args, io, env) {
       return 1;
     }
 
-    // the summary and the question; "see <number>" shows one proof in full
+    // the summary and the question (to); "see <number>" shows one proof in full
     const rows = [
       ...chosen.cited.map((e) => ({ kind: 'hall', e, base: thisBase })),
       ...chosen.own.map((e) => ({ kind: 'hall', e, base: homeBase })),
@@ -353,7 +353,7 @@ async function linePropose(dir, args, io, env) {
       const n = seeNumber(answer);
       if (n !== null) io.out(`${n >= 1 && n <= rows.length ? full(rows[n - 1]).join('\n') : WRONG_NUMBER}\n`);
     }
-    //: the first peer's proposal waits in a file for its second peer, who signs it at the home base
+    // the first peer's proposal waits in a file for its second peer, who signs it at the home base
     if (!writeLineFile(given.file, { kind: 'proposal', to_base_id: here, proposal }, { replace: false })) {
       io.err(`Error: ${FILE_UNUSABLE}\n`);
       return 1;
@@ -480,7 +480,7 @@ function pairEvidence(thisBase, other, nodes, current, limit = BRING_LIMIT) {
   for (const e of [current, ...earlier.reverse()]) {
     const cited = other.id === e.from_base_id ? [e.own_cited_1, e.own_cited_2] : [e.cited_1, e.cited_2];
     for (const id of neededFor(other, cited)) if (!needed.includes(id)) needed.push(id);
-    //: the base judges both second peers of the line too, so their node logs are needed as well
+    // (S9): the base judges both second peers of the line too, so their node logs are needed as well
     for (const id of [e.proposer2_node_id, e.accepter2_node_id]) {
       if (id !== undefined && !needed.includes(id)) needed.push(id);
     }
@@ -498,7 +498,7 @@ const NOT_WRITTEN = 'No line was written.';
 const PICK_NUMBER = 'Type the number: ';
 
 // ---- accept ----
-//: the first accepter signs and saves the acceptance (`--out`); a second peer of this base signs it
+// the first accepter signs and saves the acceptance (`--out`); a second peer of this base signs it
 // (`line cosign`); the first accepter writes the line (`--send`).
 async function lineAccept(dir, args, io, env) {
   const given = takeFileMode(args, ['--out', '--send']);
@@ -662,7 +662,7 @@ async function lineAccept(dir, args, io, env) {
       }
       throw e;
     }
-    //: the signed acceptance waits in a file for the second peer of this base
+    // the signed acceptance waits in a file for the second peer of this base
     const file = { kind: 'acceptance', proposer: chosen.id, to_base_id: here, proposal, acceptance: signed };
     if (!writeLineFile(given.file, file, { replace: false })) {
       io.err(`Error: ${FILE_UNUSABLE}\n`);
@@ -700,7 +700,7 @@ async function acceptSend({ dir, store, conn, io, env, name, loaded }) {
     return 1;
   }
   const { nodes } = await knownNodes(store, dir);
-  // hand the proposer's base to the base: its three logs as cores, the node logs behind its hall as frames 
+  // hand the proposer's base to the base: its three logs as cores, the node logs behind its hall as frames
   const cores = await baseCores(store, fromBase);
   try {
     const bring = evidenceFor(fromBase, nodes, [proposal.own_cited_1, proposal.own_cited_2]);
@@ -847,7 +847,7 @@ function signedLines(bases, myId) {
   for (const b of bases) {
     b.partners.forEach((block, seq) => {
       const body = block.body;
-      //: the second peers of each side may withdraw too (their row says "signed", L1)
+      // the second peers of each side may withdraw too (their row says "signed", L1)
       const first = body?.proposer_node_id === myId || body?.accepter_node_id === myId;
       const second = body?.proposer2_node_id === myId || body?.accepter2_node_id === myId;
       if (body?.action !== 'accepted' || (!first && !second)) return;

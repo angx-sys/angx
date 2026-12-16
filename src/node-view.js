@@ -9,7 +9,7 @@ import { plain } from './query.js';
 // proofs are not changed.
 const shown = (text) => (typeof text === 'string' ? plain(text) : text);
 
-// The pieces of the node view (step 8; the witness words, step 17.2) that the window's
+// The pieces of the node view (step 8,; the witness words, step 17.2) that the window's
 // own nodes and the nodes of a room (step 17.3b.2) are shown with, so that both show the same
 // words in the same way. Everything here is a pure reading of logs that were already checked: it writes
 // nothing and trusts nothing it has not been given checked.

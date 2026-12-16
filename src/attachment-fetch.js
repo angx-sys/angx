@@ -6,21 +6,21 @@ import Hyperdrive from 'hyperdrive';
 import { attachmentHash } from './attachment-hash.js';
 import { ATTACHMENT_MAX } from './attachment-write.js';
 
-// Fetching one attached file ((i); ENTRY-FORMAT section 12 "Fetching"). Only when the steward asks for one
+// Fetching one attached file ((d), (i); ENTRY-FORMAT section 12 "Fetching"). Only when the steward asks for one
 // file.
 //
 // checkAttachmentLink(body) says whether a signal's body has a link this client fetches: the form our writer writes,
 // and both extra fields. fetchAttachment then does the network part:
-//  - a Corestore of its own in a new run folder of the data folder (the library read's guarded folder), removed when
-//    the run ends, so nothing that was fetched stays on this computer except the file the caller saves;
-//  - one swarm, made with the caller's bootstrap list (none given and the real network not asked for with
-//    publicNetwork: true: refused at once);
-//  - the drive's two topics (its index core and its blobs core) are joined only for this run, and each core is
-//    attached to each connection with core.replicate(conn), one core at a time. Corestore.replicate is never used: it
-//    would attach every core of the store (checked in source). The blobs core can be opened only after the index is
-//    held, so its topic is joined when it opens;
-//  - the file's length is read from the index first; above 10,000,000 bytes nothing is downloaded;
-//  - the bytes are read at the signed version, held in memory, hashed, and given back only when the hash is equal.
+// - a Corestore of its own in a new run folder of the data folder (the library read's guarded folder), removed when
+// the run ends, so nothing that was fetched stays on this computer except the file the caller saves;
+// - one swarm, made with the caller's bootstrap list (none given and the real network not asked for with
+// publicNetwork: true: refused at once);
+// - the drive's two topics (its index core and its blobs core) are joined only for this run, and each core is
+// attached to each connection with core.replicate(conn), one core at a time. Corestore.replicate is never used: it
+// would attach every core of the store (checked in source). The blobs core can be opened only after the index is
+// held, so its topic is joined when it opens;
+// - the file's length is read from the index first; above 10,000,000 bytes nothing is downloaded;
+// - the bytes are read at the signed version, held in memory, hashed, and given back only when the hash is equal.
 // The result is { status: 'ok', bytes } or { status } with 'mismatch', 'too-big' or 'unreachable'. Nothing is saved
 // here.
 

@@ -13,7 +13,7 @@ import {
 import { blockHash } from './partners-facts.js';
 import { isHex64, MAX_ACTS, BUSY, BRING_FAILED, NO_PENDING, NOT_YOUR_ACT } from './room-wire.js';
 
-// The base side of the lines over the room (step 15.5;; ENTRY-FORMAT 14.4, 16.2 to 16.8). A checked-in client
+// The base side of the lines over the room (step 15.5; ENTRY-FORMAT 14.4, 16.2 to 16.8). A checked-in client
 // may send a signed act (a proposal, an acceptance, a withdrawal, a cut, a `joined` request), ask for one of the
 // base's three own logs, or bring the logs of ANOTHER base that the writer needs. The base device runs the 15.4
 // writers (src/partners.js) on what it holds and answers `written` or `refused`; it writes nothing when it refuses.
@@ -25,11 +25,11 @@ const CITATION = /^([0-9a-f]{64}):(\d+):([0-9a-f]{64})$/;
 const PROPOSAL_KEYS = [
   'cited_1', 'cited_2', 'from_base_id', 'own_cited_1', 'own_cited_2', 'proposer_home', 'proposer_node_id',
   'proposer_real', 'proposer_sig',
-  //, S9: the second peer of the proposer's base
+  // S9: the second peer of the proposer's base
   'proposer2_home', 'proposer2_node_id', 'proposer2_sig', 'proposer2_slip_session', 'proposer2_slip_sig',
   'proposer2_slip_ts',
 ];
-const PROPOSAL_OPTIONAL = ['replaces']; //: the acceptance of the earlier line a proposal remakes
+const PROPOSAL_OPTIONAL = ['replaces']; // the acceptance of the earlier line a proposal remakes
 // sorted, because the acceptance's keys are compared with this list as they sort (S9: the second peer of the
 // receiving base is the six `accepter2_` keys, which sort before `accepter_`)
 const ACCEPTANCE_KEYS = [
@@ -54,13 +54,13 @@ const isWholeSeen = (v) => v !== null && typeof v === 'object' && !Array.isArray
     && !Array.isArray(lengths) && BASE_LOGS.every((k) => Number.isSafeInteger(lengths[k]) && lengths[k] >= 0));
 // step 15A.3b (USER DECISION 3 C2): the logs behind every earlier line of a pair, not only one line's
 const MAX_BRING_NODES = 24;
-const MAX_LOG_REQUESTS = 10; // requests for the base's own logs on one connection 
-// Step 15A.3c (part 6 review finding 3): sets of node-log frames on one connection, like MAX_LOG_REQUESTS. A set starts
+const MAX_LOG_REQUESTS = 10; // requests for the base's own logs on one connection
+// Step 15A.3c (part 6 review a fix): sets of node-log frames on one connection, like MAX_LOG_REQUESTS. A set starts
 // at its first `node-log` frame; one over the limit is ignored whole (nothing is kept) and refused as busy at its end.
 const MAX_NODE_SETS = 10;
 export const DEFAULT_MAX_BRING_BYTES = 64 * 1024 * 1024;
 
-// Step 15A.3c (part 6 review finding 1): which of two logs of one node the base judges on. A brought log is taken over
+// Step 15A.3c (part 6 review a fix): which of two logs of one node the base judges on. A brought log is taken over
 // the room's own copy only when the copy is an exact prefix of it (the same entries, byte for byte, in the same places)
 // and it is at least as long; in every other case the room's own copy is kept, because two logs signed by one key that
 // differ at one place both check, and the longer one is then a fork, not an extension. With no copy the brought log is
@@ -108,7 +108,7 @@ function removeScratch(dir, folder) {
 
 export class LineActs {
   #room;
-  #pending = new Map(); // proposer node id -> { proposal, noise }: in memory only 
+  #pending = new Map(); // proposer node id -> { proposal, noise }: in memory only
   #brings = 0;
 
   constructor(room) {
@@ -164,7 +164,7 @@ export class LineActs {
     }
   }
 
-  // ---- the base's own logs, read only  ----
+  // ---- the base's own logs, read only ----
   // Step 15A.2c: a log is served again on the same connection only when it has grown since it was served,
   // and at most MAX_LOG_REQUESTS requests for the logs are answered on one connection, every request counted, refused
   // or not. The core is attached to the connection once (checked by probe: attaching it again breaks the growth that
@@ -188,7 +188,7 @@ export class LineActs {
     return undefined;
   }
 
-  // ---- the node logs of this base's hall and of the witnesses behind them (step 15A.2 S1 B) ----
+  // ---- the node logs of this base's hall and of the witnesses behind them (step 15A.2, S1 B) ----
   // Only to a client that holds a copy in this room, once on a connection, and only logs this room holds and checked:
   // the nodes the hall holds now, then the witnesses its `added` entries cite. Public logs only, each at most so many
   // entries and bytes and no block larger than one frame, at most so many logs and bytes in all; a log over a limit is
@@ -271,7 +271,7 @@ export class LineActs {
     return conn.out.send({ t: 'bring-nodes-ok' });
   }
 
-  // ---- proposals wait in memory while their proposer stays checked in  ----
+  // ---- proposals wait in memory while their proposer stays checked in ----
   #propose(conn, frame, refuse) {
     const proposal = frame.proposal;
     if (!endingShape(proposal, { required: PROPOSAL_KEYS, optional: PROPOSAL_OPTIONAL })) return refuse('format');
@@ -546,7 +546,7 @@ export class LineActs {
     };
   }
 
-  // ---- seen.json: the longest length ever seen of each other base's three logs  ----
+  // ---- seen.json: the longest length ever seen of each other base's three logs ----
   // A missing file is the normal first start (nothing seen). A file that is there but damaged is never read as
   // empty (that would let a shorter, older log through again): it is rebuilt from the other bases' logs the base
   // holds (OD3 B).

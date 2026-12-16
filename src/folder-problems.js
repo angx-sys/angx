@@ -7,10 +7,10 @@ export const MOVED_OR_COPIED_CLI = [
   'If you still have the original folder, use that one.',
 ];
 
-//, app only: a folder the user chose has gone (an unplugged drive). One line, no folder name and no path.
+// (a3), app only: a folder the user chose has gone (an unplugged drive). One line, no folder name and no path.
 export const MISSING_CHOSEN_FOLDER_APP = 'The folder you chose is not there any more. If it is on a drive, plug the drive back in, or choose a folder again.';
 
-//, app only: the folder has no identity, or the identity failed its check (the same sentence as the red line).
+// (c2), app only: the folder has no identity, or the identity failed its check (the same sentence as the red line).
 export const NO_IDENTITY_APP = 'This folder has no identity yet. Create one first.';
 export const IDENTITY_FAILED_APP = 'Your identity failed its check. Do not rely on this identity.';
 
@@ -21,7 +21,7 @@ export const IDENTITY_EXISTS_APP = 'No new identity was made because this folder
 export const PICKER_NOT_OPENED_APP = 'Nothing was changed because the folder picker could not be opened.';
 export const CHOICE_NOT_SAVED_APP = 'Nothing was changed because the folder choice could not be saved.';
 
-// Step 8.13b: a data folder that another running program holds open (a running sync, another window). The same
+// Step 8.13b ((c)): a data folder that another running program holds open (a running sync, another window). The same
 // sentence for the CLI (which adds the line end) and the app. The error is the plain Error of fd-lock 2.2.0
 // (node_modules/fd-lock/index.js line 67); it has no code, so it is matched by its exact message (LIBRARIES.md fact 3c).
 export const FOLDER_HELD = 'The data folder is in use by another angx program, for example a running sync. Stop that program and try again.';
@@ -36,12 +36,12 @@ export const PATH_UNDER_FILE_CLI = [
   'Use another folder.',
 ];
 
-//: the system's own code for "a part of the path is a file". `init` on the file itself is different (ENOTAFOLDER).
+// (a2): the system's own code for "a part of the path is a file". `init` on the file itself is different (ENOTAFOLDER).
 export function isPathUnderFile(e) {
   return e instanceof Error && e.code === 'ENOTDIR';
 }
 
-//: of the four messages the storage engine's device file gives (all with the code DEVICE_FILE), only this one is the
+// (a1): of the four messages the storage engine's device file gives (all with the code DEVICE_FILE), only this one is the
 // moved-or-copied case (node_modules/device-file/index.js line 188: the file's extended attribute is missing or different).
 export function isMovedOrCopied(e) {
   return e instanceof Error && e.code === 'DEVICE_FILE' && e.message === 'Invalid device file, was moved unsafely';

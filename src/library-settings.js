@@ -1,15 +1,15 @@
 import { readFileSync, writeFileSync, renameSync } from 'node:fs';
 import path from 'node:path';
 
-// The local library file, library.json in the data folder: whether the library is switched on,
+// The local library file, library.json in the data folder ((c)): whether the library is switched on,
 // and which of the user's nodes are on it. Public ids only, never a secret. Off by default. A missing file
 // reads as off with no problem (a first run); a damaged file reads as off with the problem marked, and the
-// caller says so with the sentence below. Nothing here is read from a peer.
+// caller says so with the sentence below ((h)). Nothing here is read from a peer.
 
-// The user's sentence, exactly as in.
+// The user's sentence, exactly as in (h).
 export const LIBRARY_SETTINGS_DAMAGED = 'The library settings could not be read, so the library is treated as off.';
 
-// The user's sentences of step 9.9, exactly as in and (i). The sentence above stays for the tests that
+// The user's sentences of step 9.9, exactly as in (f) and (i). The sentence above stays for the tests that
 // check it; the screens use these.
 export const LIBRARY_DAMAGED_SHOWN = 'The library is off because its settings could not be read.';
 export const NOTHING_CHANGED = 'Nothing was changed.';

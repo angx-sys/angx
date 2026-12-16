@@ -70,6 +70,9 @@
       // check in, witness, places (step 17.2): fixed answers only, never a typed one
       case 'check-in': return controller.openCheckIn();
       case 'witness': return controller.openWitness();
+      // screens step: "real" about a base from its base view; the "details" of a screen, by its own key
+      case 'base-witness': return controller.openBaseWitness();
+      case 'more-seed': return controller.toggleMore('seed');
       case 'copy-node-id': return controller.copyNodeId();
       case 'forget-slips': return controller.forgetSlips();
       case 'session-go': return controller.sessionGo();
@@ -160,13 +163,15 @@
   // logic's own ids.
   function pressRow(id) {
     var m = new RegExp('^(room-open|room-replicate|replicated-library|replicated-open|replicated-stop|base-open'
-      + '|design-open-own|design-open-kept|search-open|design-save-own|signal-save-file)-([0-9]{1,4})$').exec(id);
+      + '|design-open-own|design-open-kept|search-open|search-details|design-save-own|signal-save-file)'
+      + '-([0-9]{1,4})$').exec(id);
     if (m === null) return undefined;
     var n = Number(m[2]);
     switch (m[1]) {
       case 'design-save-own': return controller.saveOwnDesignFile(n);
       case 'signal-save-file': return controller.saveSignalFile(n);
       case 'search-open': return controller.openSearchRow(n);
+      case 'search-details': return controller.toggleSearchDetails(n);
       case 'design-open-own': return controller.openDesign('own', n);
       case 'design-open-kept': return controller.openDesign('kept', n);
       case 'base-open': return controller.openBase(n);
@@ -326,7 +331,7 @@
     list.append(head);
     item.rows.forEach(function (r) {
       if (item.plain === true) {
-        // The nodes of the library are only listed: a plain row, nothing to press.
+        // The nodes of the library are only listed: a plain row, nothing to press ((b)).
         var plainRow = make('div', 'noderow');
         columns.forEach(function (col) { plainRow.append(make('span', col.cell, String(r[col.field]))); });
         plainRow.append(make('span', ''));
@@ -348,7 +353,7 @@
     return list;
   }
 
-  // The library key row: the label, the key in full as text, and the button "copy library key".
+  // The library key row ((c)): the label, the key in full as text, and the button "copy library key".
   function drawKeyRow(item) {
     var row = make('div', 'keyrow');
     var small = make('button', 'small', item.copy.label);
@@ -359,7 +364,7 @@
     return row;
   }
 
-  // The replicated nodes: the short key, then the description or "no copy yet" in grey. Plain rows.
+  // The replicated nodes ((b)): the short key, then the description or "no copy yet" in grey. Plain rows.
   function drawReplicated(item) {
     var list = make('div', 'nodelist');
     item.rows.forEach(function (r) {
@@ -587,7 +592,7 @@
     var box = make('textarea', boxClass(f, f.error !== null));
     box.setAttribute('aria-label', f.label);
     box.setAttribute('rows', String(f.rows));
-    box.setAttribute('spellcheck', 'false'); //: no spell checker, so no dictionary is ever fetched
+    box.setAttribute('spellcheck', 'false'); // no spell checker, so no dictionary is ever fetched
     if (f.placeholder !== null) box.setAttribute('placeholder', f.placeholder);
     box.value = f.value;
     box.disabled = item.sending;
@@ -641,7 +646,7 @@
     return block;
   }
 
-  // The library choice of the register form: a heading, two cards, and the line under them.
+  // The library choice of the register form ((d)): a heading, two cards, and the line under them.
   function drawLibraryChoice(item, refs) {
     var choice = item.library;
     var block = make('div', 'rf');
@@ -680,7 +685,7 @@
         successorBlock = block; // it lives in its own slot, so it can come and go without touching the other fields
       } else if (f.half) {
         if (row === null) {
-          // The warning is always visible above Location and Contact.
+          // The warning is always visible above Location and Contact ((d)).
           if (item.publicWarning) refs.fieldsBox.append(make('p', 'title', item.publicWarning));
           row = make('div', 'row2');
           refs.fieldsBox.append(row);
@@ -689,7 +694,7 @@
       } else {
         row = null;
         refs.fieldsBox.append(block);
-        // The library choice comes right after curation (the approved sheet).
+        // The library choice comes right after curation ((d), the approved sheet).
         if (f.id === 'curation' && item.library) refs.fieldsBox.append(drawLibraryChoice(item, refs));
       }
     });
@@ -881,7 +886,11 @@
       case 'empty': return drawEmpty(item);
       case 'nodes': return drawNodes(item, panelInfo.columns);
       case 'block': return drawBlock(item);
-      case 'micro': return make('p', item.spaced ? 'micro spaced' : 'micro', item.text);
+      case 'micro': {
+        // screens step: a heading; the heading of what just happened is amber
+        var microClass = (item.spaced ? 'micro spaced' : 'micro') + (item.tone === 'happened' ? ' happened' : '');
+        return make('p', microClass, item.text);
+      }
       case 'replicated': return drawReplicated(item);
       case 'key': return drawKeyRow(item);
       case 'inputs': return drawInputs(item);
@@ -1061,7 +1070,13 @@
       group.append(el);
     });
     row.append(group);
-    return row;
+    if (!Array.isArray(item.inner)) return row;
+    // screens step (sheet section 12): the details stand inside the row, indented under it
+    var wrap = make('div', 'srowwrap');
+    var inner = make('div', 'srowinner');
+    item.inner.forEach(function (child) { inner.append(drawItem(child, { columns: null })); });
+    wrap.append(row, inner);
+    return wrap;
   }
 
   // 17.6 B4 (F20 A): a small capital heading with its button at the right edge of the rows, and a slip row with the
@@ -1073,7 +1088,8 @@
     if (item.heading) box.append(make('p', 'micro sigs', item.heading));
     var nodes = item.columns && item.columns[0] === 'node'; // a node id is a name, never a number: not right-aligned
     var table = make('table', item.columns && item.columns[0] === 'description' ? 'dtable dtdesign'
-      : (item.columns && item.columns[0] === 'who' ? 'dtable dtwitness' : (nodes ? 'dtable dtnodes' : 'dtable')));
+      : (item.columns && item.columns[0] === 'who' ? 'dtable dtwitness'
+        : (item.columns && item.columns[0] === 'witness' ? 'dtable dtwit' : (nodes ? 'dtable dtnodes' : 'dtable'))));
     var numeric = item.rows.length > 0 && !nodes ? item.rows[0].cells.map(function (c, i) {
       return item.rows.every(function (r) { return /^\d+$/.test(r.cells[i]); });
     }) : [];
@@ -1331,7 +1347,7 @@
     onClick(back, function () { press(p.back.id); });
     var top = make('div', 'viewhead');
     top.append(back);
-    // The buttons at the right of the top row: the library button  and "post signal", only when the view offers it
+    // The buttons at the right of the top row: the library button ((e)) and "post signal", only when the view offers it
     //. They are two separate buttons in one group, with the gap that "register" and "cancel" have.
     var actions = make('span', 'actions');
     [
@@ -1364,7 +1380,8 @@
     if (check !== null && check.warning !== null) wrap.append(make('p', 'error', check.warning));
 
     p.items.forEach(function (item) {
-      if (item.kind === 'text') wrap.append(drawItem(item, p)); // the green line after a posted signal (m)
+      // the line after a posted signal (m), under its JUST NOW heading
+      if (item.kind === 'text' || item.kind === 'micro') wrap.append(drawItem(item, p));
       else if (item.kind === 'fields') wrap.append(drawFields(item));
       else if (item.kind === 'redblock') wrap.append(drawRedBlock(item));
       else if (item.kind === 'patterns') wrap.append(drawPatterns(item));
@@ -1464,7 +1481,7 @@
     return key;
   }
 
-  // Step S4 (finding 2 of the hand check): a check-in screen is read again every second, and a search screen is
+  // Step S4 (a fix of the review): a check-in screen is read again every second, and a search screen is
   // drawn again after each press; a person typing in a box there lost the focus (and keystrokes) at each redraw. On
   // these two screens only: a view that is the same as the one drawn last is not drawn again, and a view that changed
   // is drawn as before and then gives the focus, and the caret or selection, back to the same box. The text of the

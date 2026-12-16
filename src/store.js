@@ -53,7 +53,7 @@ const SIGNAL_NOT_HELD = 'This folder holds no copy of that signal. Copy the node
 const SIGNAL_BELOW_ONE = 'The signal number must be 1 or more, for example 3.';
 const INCOMPLETE_MESSAGE = 'this folder has a seed but no identity entry; setup did not finish';
 
-// One data folder is a steward's or a base's, never both. A base folder has a file named
+// One data folder is a steward's or a base's, never both (E1). A base folder has a file named
 // `kind` (written by src/base.js); a steward folder has a seed file and no such file.
 export const HOLDS_A_BASE = 'This folder already holds a base. Your own identity needs another folder.';
 export const HOLDS_A_STEWARD = "This folder already holds a steward's identity. A base needs its own folder.";
@@ -91,7 +91,7 @@ export class Store {
     this.queue = Promise.resolve(); // writes run one at a time
   }
 
-  // The one Library of this process for this folder: a second Library on the same folder would fail on
+  // The one Library of this process for this folder ((j)): a second Library on the same folder would fail on
   // its lock. It is closed with the store.
   library() {
     if (this.#library === null) this.#library = openLibrary(this.dir, this.seed);
@@ -115,7 +115,7 @@ export class Store {
     void clientTypeOptional;
     const checked = clientType === undefined ? { ok: true } : checkClientType(clientType);
     if (!checked.ok) throw new SchemaError(checked);
-    //: a path that is an ordinary file is not a folder at all; say so in plain words (and not "already has an identity").
+    // a path that is an ordinary file is not a folder at all; say so in plain words (and not "already has an identity").
     if (existsSync(dir) && !statSync(dir).isDirectory()) {
       const err = new Error('this path is a file, not a folder; pick or create an empty folder');
       err.code = 'ENOTAFOLDER';
@@ -131,7 +131,7 @@ export class Store {
         throw err;
       }
     }
-    //: only a missing or empty folder. A folder that holds a seed file is "already has an identity" (EEXIST).
+    // only a missing or empty folder. A folder that holds a seed file is "already has an identity" (EEXIST).
     if (existsSync(dir) && statSync(dir).isDirectory() && readdirSync(dir).length > 0) {
       if (existsSync(path.join(dir, 'seed'))) {
         const err = new Error('this folder already has an identity');
@@ -478,7 +478,7 @@ export class Store {
 
   // The checked entries of the design log of `id` held in the corestore, checked as a design log. `whole` (listing a
   // copy) wants every announced entry; a read of a kept copy takes the entries downloaded from the start, as the room's
-  // copyOf does, because a version the designer appended later is announced but not brought in (14.6, finding 2).
+  // copyOf does, because a version the designer appended later is announced but not brought in (14.6, a fix).
   // `upTo` (14A.5) names the exact number of entries to read: the recorded length of a kept copy, or the
   // length a refresh has just downloaded. Every entry up to it must be held; entries after it are never looked at.
   async #designBlocks(id, { whole, upTo = null, maxBytes = MAX_DESIGN_BYTES }) {
@@ -525,7 +525,7 @@ export class Store {
       if (!isLogKey(id) || !(await this.citedDesignIds()).includes(id)) return { ok: false, reason: 'not-cited' };
       const held = readHeldDesigns(this.dir);
       if (held.includes(id)) return { ok: true };
-      // One key is never in both lists: the replicated list downloads without the design limits (14.6, finding 3).
+      // One key is never in both lists: the replicated list downloads without the design limits (14.6, a fix).
       const replicated = readReplicated(this.dir);
       if (replicated.includes(id) || replicated.includes(logKeyFromNodeId(id))) {
         return { ok: false, reason: 'replicated' };
@@ -554,7 +554,7 @@ export class Store {
     return read.ok ? read.blocks.length : null;
   }
 
-  //: a kept copy gets the longer log a peer announced. `length` is the number of entries sync has just
+  // a kept copy gets the longer log a peer announced. `length` is the number of entries sync has just
   // downloaded (takeDesign). The copy is replaced, which means its recorded length goes up, only if the whole log up
   // to that length passes the design-log check; otherwise nothing changes and the old copy stays.
   refreshDesign(id, length, { maxBytes = MAX_DESIGN_BYTES } = {}) {
@@ -622,7 +622,7 @@ export class Store {
     const loaded = await this.#loadNode(name);
     if (loaded.blocks.length === 0) throw new Error(`${name} is not registered: register it first`);
     if (!loaded.valid) throw new Error(`${name} failed its check: refusing to append`);
-    //: refuse on write only. Verify and import still accept a log that already has a signal after retired.
+    // refuse on write only. Verify and import still accept a log that already has a signal after retired.
     if (loaded.blocks.some((b) => b.body?.signal_type === 'retired')) {
       throw new Error(retiredMessage);
     }
@@ -648,7 +648,7 @@ export class Store {
     return blake2b256(blocks[number].bytes.toString('hex'));
   }
 
-  //: a new entry that cites a signal also carries the hash of the block it holds, `signal_hash` for a
+  // a new entry that cites a signal also carries the hash of the block it holds, `signal_hash` for a
   // witness entry and `resolved_via_hash` for a signal. The writer computes it; a value the caller passes is
   // replaced, and one passed without the cited field is left for the format to refuse. Old entries are never touched.
   async #withHashes(fields) {
@@ -778,7 +778,7 @@ export class Store {
     }
   }
 
-  // The cores `angx sync` serves for attachments: the index core and the blobs core of the drive of every
+  // The cores `angx sync` serves for attachments ((n)): the index core and the blobs core of the drive of every
   // served node that has a drive, never one for a node without. Returns { cores, close }; close ends the drives.
   async servedDrives() {
     const drives = [];
@@ -804,7 +804,7 @@ export class Store {
     return { cores, close: async () => { for (const drive of drives) await drive.close(); } };
   }
 
-  // ---- the file of a design version (; ENTRY-FORMAT section 15.3): the design's own drive, namespace dr/ds/<n>.
+  // ---- the file of a design version (ENTRY-FORMAT section 15.3): the design's own drive, namespace dr/ds/<n>.
 
   #designDriveNamespace(name) {
     if (!isDesignLogName(name)) throw new Error(NOT_A_DESIGN_NAME);
@@ -820,7 +820,7 @@ export class Store {
       await this.#requireIdentity();
       const namespace = this.#designDriveNamespace(name);
       if (!(bytes instanceof Uint8Array)) throw new TypeError('a design file is given as bytes');
-      // ENTRY-FORMAT 15.3: the limit is the store's too, not only the wrapper's (step FD.7, finding 4).
+      // ENTRY-FORMAT 15.3: the limit is the store's too, not only the wrapper's (step FD.7, a fix).
       if (bytes.length > ATTACHMENT_MAX) throw new AttachmentError('too-big', 'the file is over 10,000,000 bytes');
       if ((await this.#namesWithEntries('ds')).includes(name)) {
         if (!(await this.#loadDesign(name)).valid) throw new Error(`${name} failed its check: refusing to put a file`);
@@ -865,7 +865,7 @@ export class Store {
       if (fields.signal_type === 'learning') await this.#checkAttachment(name, fields);
       if (fields.resolved_via !== undefined) {
         // The schema check comes first, so a badly formed value keeps the schema's sentence; then the cited signal
-        // must be held (as changed by).
+        // must be held ((e) as changed by).
         log.check({ ...fields, type: 'signal', ts: nowTs() });
         const [cited, number] = fields.resolved_via.split(':');
         await this.#requireHeldSignal(cited, Number(number));
@@ -892,7 +892,7 @@ export class Store {
 
   // The checks of a witness entry that carries a proof (step 14.2;, ENTRY-FORMAT section 15.2): the retired and
   // self refusals of Task 11; then, for "real" and "not-real", a node of this seed is never the observed node (
-  // S3 C9) and the guard (another node of this seed already has a witness entry about it, whatever
+  // S3, C9) and the (f) guard (another node of this seed already has a witness entry about it, whatever
   // the word); for "taken-back", this node's latest word on that id must be "real" or "not-real". Then the proof:
   // "real" needs a receipt (or, about a base, a stamp) and "not-real" a stamp that check (a missing or bad proof gives
   // the approved sentence). With `proofLater` the proof is not required yet (the witness act asks the base for it after
@@ -902,7 +902,7 @@ export class Store {
     const observed = fields.observed_node_id;
     const word = fields.word;
     if (observed === this.nodeId(name)) throw new Error(WITNESS_SELF);
-    //: a design carries no signals; a design of this folder or a kept copy of another person's is refused
+    // a design carries no signals; a design of this folder or a kept copy of another person's is refused
     // first, for every word (step 14.4).
     if ((await this.knownDesign(observed)) !== null) throw new Error(WITNESS_SENTENCES.design);
     const own = await this.#ownNodes();
@@ -1037,7 +1037,7 @@ export class Store {
     });
   }
 
-  // A pointer entry in the log of one of this folder's nodes: { design_id, stance, message? }. Refused with
+  // A pointer entry in the log of one of this folder's nodes: { design_id, stance, message? } (15.4). Refused with
   // the approved sentence, nothing written.
   pointer(name, fields) {
     return this.#serial(async () => {
@@ -1197,7 +1197,7 @@ export class Store {
     let identityValid = false;
     try { identityValid = blocks.length === 1 && log.verify('identity'); } catch { identityValid = false; }
     const identity = deriveSigner(this.seed, 'identity').pub;
-    //: a seed with an empty identity log means setup did not finish.
+    // a seed with an empty identity log means setup did not finish.
     if (blocks.length === 0) {
       return { state: 'incomplete', message: INCOMPLETE_MESSAGE, identity, clientType: null, identityValid: false, nodeCount: 0 };
     }
@@ -1244,7 +1244,7 @@ export class Store {
   }
 
   // Adds a log key to the list to replicate. It starts no network. A bad key or one of the user's own logs is refused
-  //; a key already in the list stays once, with no error.
+  // ((c), (e)); a key already in the list stays once, with no error.
   addReplicated(key) {
     return this.#serial(async () => {
       if (!isLogKey(key)) throw new Error(REPLICATE_BAD_KEY);
@@ -1273,7 +1273,7 @@ export class Store {
     return core;
   }
 
-  // Checks a replicated core before anything is shown: every entry must be held, the manifest must have
+  // Checks a replicated core before anything is shown ((c)): every entry must be held, the manifest must have
   // exactly one signer, and that signer's key must be the node_id of every entry. Returns { ok: true } or
   // { ok: false, reason } with an internal reason, not a sentence. It checks who signed the core; Log.verify checks
   // the entries.
@@ -1302,7 +1302,7 @@ export class Store {
     }
   }
 
-  // The only way to read the entries of a replicated log: checkReceived first, then the entries are
+  // The only way to read the entries of a replicated log ((c)): checkReceived first, then the entries are
   // verified for the signer's node_id. Returns { ok: true, nodeId, blocks } or { ok: false, reason } with no entries.
   async readReceived(key) {
     const checked = await this.checkReceived(key);
@@ -1314,7 +1314,7 @@ export class Store {
         blocks.push(blockFromBytes(Buffer.from(await core.get(i, { wait: false }))));
       }
       const nodeId = Buffer.from(core.manifest.signers[0].publicKey).toString('hex');
-      // A replicated log is a node log: the identity log is not shared in Task 8.
+      // A replicated log is a node log: the identity log is not shared in Task 8 ((c)).
       if (!verifyEntries(nodeId, blocks, 'node')) return { ok: false, reason: 'failed-verification' };
       return { ok: true, nodeId, blocks };
     } finally {
@@ -1322,7 +1322,7 @@ export class Store {
     }
   }
 
-  // A reader that holds only a node id: the log key is worked out from it, and the log is read through
+  // A reader that holds only a node id ((a)): the log key is worked out from it, and the log is read through
   // readReceived, so the same checks apply. The key must already be in the replicated list. A log fetched from the
   // calculated key is returned only if the signer, and the entries through verifyEntries, are tied to this node id.
   async readReceivedByNodeId(nodeIdHex) {
@@ -1331,7 +1331,7 @@ export class Store {
     return result;
   }
 
-  // ---- the library: library.json says which nodes are in it and whether it is on; the library is rebuilt
+  // ---- the library ((h)): library.json says which nodes are in it and whether it is on; the library is rebuilt
   // from library.json every time that changes, whether the switch is on or off. The answer is never written into a
   // node log.
 
@@ -1380,14 +1380,14 @@ export class Store {
     this.#holdLibrary = hold === true;
   }
 
-  // Makes the library match library.json again, in order with every other change (: when angx sync starts, and
+  // Makes the library match library.json again, in order with every other change ((h): when angx sync starts, and
   // when library.json was edited by hand while it runs).
   rebuildLibrary() {
     return this.#serial(() => this.#syncLibrary());
   }
 
   // What the library screens show: the switch, the nodes in the library, and the replicated list, which comes from
-  // sync.json and not from library.json. A damaged library.json reads as off with no nodes.
+  // sync.json and not from library.json ((f)). A damaged library.json reads as off with no nodes.
   async libraryView() {
     const settings = readLibrarySettings(this.dir);
     const inLibrary = new Set(settings.nodes);
@@ -1403,7 +1403,7 @@ export class Store {
       }));
     const replicated = [];
     for (const key of readReplicated(this.dir)) replicated.push({ key, description: await this.#copyDescription(key) });
-    // The library key is part of the answer only while the library is on; it can always be worked out from
+    // The library key is part of the answer only while the library is on ((c)); it can always be worked out from
     // the seed, but it is given out only then.
     const view = { problem: settings.problem, on: settings.on, nodes, replicated };
     if (settings.on) view.key = deriveLibrary(this.seed).key;
@@ -1448,7 +1448,7 @@ export class Store {
     });
   }
 
-  // Puts a node of someone else in the library, or takes it out (step 17.3b.3;; ENTRY-FORMAT section
+  // Puts a node of someone else in the library, or takes it out (step 17.3b.3,; ENTRY-FORMAT section
   // 11.1). Only a node this folder replicates AND holds, whose log checks, can go in. The line says
   // "replicates" and carries
   // no claim. Taking it out when it was never in leaves no trace.
